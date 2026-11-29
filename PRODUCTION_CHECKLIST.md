@@ -14,7 +14,7 @@ Use this checklist before launching to production.
 
 - [ ] Migration plan is reviewed
 - [ ] Production migrations are executed intentionally
-- [ ] Existing databases without migration history are backed up, baselined at `20261129180000_init`, then updated with `prisma migrate deploy`
+- [ ] Existing databases without migration history are backed up, baselined at `20261129180000_init`, then updated with `prisma migrate deploy` (including the guest-checkout cart identifier migration)
 - [ ] The hardening migration is reviewed for username normalization, removal of legacy guest users and stock column, and optional guest order ownership
 - [ ] `RateLimitBucket` exists before deploying routes that call the database-backed limiter
 - [ ] Seeding is disabled for standard production builds
@@ -57,7 +57,7 @@ Use this checklist before launching to production.
 - [ ] TLS/HTTPS enforced in production
 - [ ] Security headers are active
 - [ ] Rate limiting is enabled for sensitive routes
-- [ ] Rate limits use shared PostgreSQL buckets; client IP is read only from Vercel's trusted request headers, or a separately configured trusted proxy
+- [ ] Rate limits use shared PostgreSQL buckets; on self-hosted deployments set `TRUSTED_PROXY=1` only when the reverse proxy overwrites `x-real-ip` or `x-forwarded-for`
 - [ ] Admin routes require authorization
 - [ ] Access logs and monitoring are enabled
 

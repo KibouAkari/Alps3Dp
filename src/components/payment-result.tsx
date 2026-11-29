@@ -3,30 +3,34 @@
 import Link from "next/link";
 import { useEffect } from "react";
 
-import { clearGuestCart } from "@/lib/guest-cart";
+import { consumeGuestCartOrder, type GuestCartItem } from "@/lib/guest-cart";
 
 type PaymentResultProps = {
   variant: "success" | "failed" | "pending";
+  orderId?: string;
+  guestCartId?: string;
+  orderedItems?: GuestCartItem[];
 };
 
-export function PaymentResult({ variant }: PaymentResultProps) {
+export function PaymentResult({ variant, orderId, guestCartId, orderedItems = [] }: PaymentResultProps) {
   const isSuccess = variant === "success";
 
   useEffect(() => {
-    if (isSuccess) {
-      clearGuestCart();
+    if (isSuccess && orderId && guestCartId) {
+      consumeGuestCartOrder(orderId, guestCartId, orderedItems);
       return;
     }
+    if (variant !== "failed") return;
 
-    const orderId = new URLSearchParams(window.location.search).get("order");
-    if (!orderId) return;
+    const cancelOrderId = new URLSearchParams(window.location.search).get("order");
+    if (!cancelOrderId) return;
 
     void fetch("/api/checkout/cancel", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId }),
+      body: JSON.stringify({ orderId: cancelOrderId }),
     }).catch(() => undefined);
-  }, [isSuccess]);
+  }, [guestCartId, isSuccess, orderId, orderedItems, variant]);
 
   return (
     <main className="mx-auto flex min-h-[calc(100vh-12rem)] max-w-3xl items-center justify-center py-10">

@@ -20,6 +20,7 @@ const guestItemSchema = z.object({
 
 const checkoutSchema = z.object({
   guestItems: z.array(guestItemSchema).max(100).optional(),
+  guestCartId: z.string().uuid().optional(),
   addressId: z.string().optional(),
   firstName: z.string().min(1).optional(),
   lastName: z.string().min(1).optional(),
@@ -77,6 +78,9 @@ export async function POST(request: Request) {
   const parsed = checkoutSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Bitte alle Pflichtfelder korrekt ausfüllen." }, { status: 400 });
+  }
+  if (isGuest && !parsed.data.guestCartId) {
+    return NextResponse.json({ error: "Der Gastwarenkorb konnte nicht bestätigt werden." }, { status: 400 });
   }
 
   if (!isGuest) {
@@ -198,6 +202,7 @@ export async function POST(request: Request) {
   const order = await db.order.create({
     data: {
       userId: orderUserId,
+      guestCartId: isGuest ? parsed.data.guestCartId : null,
       status: "PENDING",
       subtotalCents,
       shippingCents,
@@ -278,4 +283,3 @@ export async function POST(request: Request) {
     );
   }
 }
-

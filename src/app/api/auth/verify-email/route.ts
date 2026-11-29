@@ -64,6 +64,11 @@ export async function POST(request: Request) {
       where: { id: currentRecord.id },
       data: { usedAt: new Date() },
     });
+    if (account.pendingEmail) {
+      await tx.passwordResetToken.deleteMany({
+        where: { userId: currentRecord.userId, usedAt: null },
+      });
+    }
     return true;
   });
   if (!verified) return NextResponse.json({ error: "Der Link ist ungültig, abgelaufen oder bereits verwendet." }, { status: 400 });

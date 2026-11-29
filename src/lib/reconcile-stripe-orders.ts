@@ -1,12 +1,12 @@
 import { db } from "@/lib/db";
+import { removeOrderedItemsFromCart } from "@/lib/cart-cleanup";
 import { sendOrderEmailsForOrder } from "@/lib/mail";
 import { getStripe } from "@/lib/payments";
-import { getSessionUser } from "@/lib/session";
 
 // Reconcile recent local orders against Stripe when webhook delivery was missed.
-export async function reconcileRecentStripeOrders() {
-  const user = await getSessionUser();
-  if (!user || user.role !== "ADMIN") return 0;
+export async function reconcileRecentStripeOrders(adminId: string) {
+  const admin = await db.user.findUnique({ where: { id: adminId }, select: { role: true } });
+  if (admin?.role !== "ADMIN") return 0;
 
   const stripe = getStripe();
   if (!stripe) return 0;
@@ -43,10 +43,7 @@ export async function reconcileRecentStripeOrders() {
 
         reconciled += 1;
         if (order.userId) {
-          const cart = await db.cart.findUnique({ where: { userId: order.userId }, select: { id: true } });
-          if (cart) await db.cartItem.deleteMany({
-            where: { cartId: cart.id, productId: { in: order.items.map((item) => item.productId) } },
-          });
+          await removeOrderedItemsFromCart(order.userId, order.items);
         }
 
         try {

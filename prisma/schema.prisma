@@ -157,6 +157,7 @@ model Order {
   paymentProvider       String
   paymentMethod         PaymentMethod
   paymentReference      String?
+  guestCartId           String?
   savedPaymentMethodId  String?  // Reference to saved payment method used
   customerEmail         String
   customerName          String

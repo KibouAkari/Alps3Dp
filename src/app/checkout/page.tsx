@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { formatChf } from "@/lib/data";
 import { parseJsonSafely } from "@/lib/fetch-json";
-import { getGuestCart, GUEST_CART_STORAGE_KEY, type GuestCartItem } from "@/lib/guest-cart";
+import { getGuestCart, getGuestCartId, saveGuestCart, type GuestCartItem } from "@/lib/guest-cart";
 
 type CartRow = {
   productId: string;
@@ -123,11 +123,10 @@ export default function CheckoutPage() {
       const items = getGuestCart()
         .map((item) => item.productId === row.productId ? { ...item, quantity: item.quantity - 1 } : item)
         .filter((item) => item.quantity > 0);
-      localStorage.setItem(GUEST_CART_STORAGE_KEY, JSON.stringify(items));
+      saveGuestCart(items, true);
       setRows((current) => current
         .map((item) => item.productId === row.productId ? { ...item, quantity: item.quantity - 1 } : item)
         .filter((item) => item.quantity > 0));
-      window.dispatchEvent(new Event("cart:updated"));
       return;
     }
 
@@ -179,6 +178,7 @@ export default function CheckoutPage() {
 
               if (isGuest) {
                 payload.guestItems = getGuestCart();
+                payload.guestCartId = getGuestCartId();
               }
 
               const response = await fetch("/api/checkout", {

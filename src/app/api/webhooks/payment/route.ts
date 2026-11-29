@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 
+import { removeOrderedItemsFromCart } from "@/lib/cart-cleanup";
 import { db } from "@/lib/db";
 import { sendOrderEmailsForOrder } from "@/lib/mail";
 import { getStripe } from "@/lib/payments";
@@ -104,15 +105,7 @@ export async function POST(request: Request) {
       }
 
       if (order.userId) {
-        const cart = await db.cart.findUnique({ where: { userId: order.userId } });
-        if (cart) {
-          await db.cartItem.deleteMany({
-            where: {
-              cartId: cart.id,
-              productId: { in: order.items.map((item) => item.productId) },
-            },
-          });
-        }
+        await removeOrderedItemsFromCart(order.userId, order.items);
       }
 
       // Order is already marked PAID above; a mail failure must not make

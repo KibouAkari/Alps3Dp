@@ -7,12 +7,13 @@ import { db } from "@/lib/db";
 import { sendOrderEmailsForOrder } from "@/lib/mail";
 import { getStripe } from "@/lib/payments";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { reconcileRecentStripeOrders } from "@/lib/reconcile-stripe-orders";
 
 // Admin-only utility actions for staging/QA: simulate an order to test the
 // email pipeline, or reset dashboard demo data. Destructive actions require
 // an explicit confirmation string in addition to admin auth.
 const schema = z.object({
-  action: z.enum(["simulate-order-and-email", "simulate-stripe-checkout", "reset-dashboard-data"]),
+  action: z.enum(["simulate-order-and-email", "simulate-stripe-checkout", "reset-dashboard-data", "reconcile-stripe-orders"]),
   email: z.string().email().optional(),
   confirmation: z.string().optional(),
 });
@@ -183,6 +184,11 @@ export async function POST(request: Request) {
       console.error("[admin:ops:stripe-test]", error);
       return NextResponse.json({ error: "Stripe-Testsession konnte nicht erstellt werden." }, { status: 502 });
     }
+  }
+
+  if (parsed.data.action === "reconcile-stripe-orders") {
+    const reconciled = await reconcileRecentStripeOrders(admin.id);
+    return NextResponse.json({ success: true, reconciled });
   }
 
   if (parsed.data.action === "reset-dashboard-data") {

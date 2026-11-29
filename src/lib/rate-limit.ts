@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 
 import { db } from "@/lib/db";
 
@@ -9,9 +10,18 @@ type RateLimitResult = {
 };
 
 export function getClientIp(request: Request) {
-  // Vercel overwrites this header at its trusted edge. On other hosts, proxy
-  // headers are client-controlled unless the deployment adds a trusted proxy.
-  if (process.env.VERCEL === "1") return request.headers.get("x-real-ip")?.trim() || "unknown";
+  // Only trust proxy headers when the hosting platform guarantees they are
+  // overwritten by the trusted edge.
+  if (process.env.VERCEL === "1" || process.env.TRUSTED_PROXY === "1") {
+    const candidates = [
+      request.headers.get("x-real-ip"),
+      ...(process.env.VERCEL === "1" ? [] : (request.headers.get("x-forwarded-for") || "").split(",")),
+    ];
+    for (const candidate of candidates) {
+      const ip = candidate?.trim();
+      if (ip && isIP(ip)) return ip;
+    }
+  }
   return "unknown";
 }
 

@@ -25,7 +25,10 @@ function tokenMatches(record: Token, where: Record<string,any>) {
 }
 const testDb: any = {
   user: {
-    findUnique: async ({where}: any) => users.find(u => where.email ? u.email === where.email : u.id === where.id) || null,
+    findUnique: async ({where}: any) => {
+      const user=users.find(u => where.email ? u.email === where.email : u.id === where.id);
+      return user ? {...user} : null;
+    },
     findFirst: async ({where}: any) => users.find(u => where.id?.not && u.id === where.id.not ? false : where.username
       ? Boolean(u.username && u.username === where.username)
       : where.OR?.some((condition:any) => condition.email ? u.email===condition.email : condition.pendingEmail ? u.pendingEmail===condition.pendingEmail : false)) || null,
@@ -50,7 +53,9 @@ const testDb: any = {
   },
   passwordResetToken: {
     create: async ({data}:any) => {const token:Token={id:`rt_${++counter}`,usedAt:null,...data};resetTokens.push(token);return token;},
-    findFirst: async ({where}:any) => resetTokens.find(t=>tokenMatches(t,where)) || null,
+    findFirst: async ({where}: any) => resetTokens.find(t=>where.id
+      ? t.id===where.id&&t.userId===where.userId&&t.usedAt===where.usedAt&&t.expiresAt>where.expiresAt.gt
+      : tokenMatches(t,where)) || null,
     updateMany: async ({where,data}:any) => {
       const token=resetTokens.find(t=>t.id===where.id&&
         (where.usedAt===undefined||t.usedAt===where.usedAt)&&
@@ -135,6 +140,7 @@ process.env.ADMIN_ORDER_EMAIL="owner@example.test";
 process.env.NEXT_PUBLIC_APP_URL="https://www.alps3dp.ch";
 process.env.STRIPE_SECRET_KEY="sk_test_SAFELY_FAKE";
 process.env.STRIPE_WEBHOOK_SECRET="whsec_local_fake_test";
+process.env.TRUSTED_PROXY="1";
 
 globalThis.fetch = (async (input: RequestInfo|URL, init?:RequestInit) => {
   const url=typeof input==="string"?input:input instanceof URL?input.href:input.url;
@@ -209,6 +215,16 @@ test("Registration, resend verification, link consumption, email change and re-v
   assert.equal(users[0].pendingEmail,"changed@example.test");
   assert.equal(users[0].emailVerifiedAt,null);
   assert.equal(verifyTokens.filter(token=>token.userId===users[0].id).length,1);
+  const reservedRegistration=await routes.register.POST(post("/api/auth/register",{
+    email:"changed@example.test",password:"AnotherPassword123",
+  },"192.0.2.22"));
+  assert.equal(reservedRegistration.status,409);
+  assert.equal(users.length,1,"Pending email addresses must remain reserved");
+  const resetBeforeEmailChange=await routes.forgot.POST(post("/api/password/forgot",{
+    email:"test1@example.test",
+  },"192.0.2.23"));
+  assert.equal(resetBeforeEmailChange.status,200);
+  const staleResetToken=tokenFromMail(messages[messages.length-1],/auth\/reset-password\?token=([a-f0-9]+)/);
 
   const issuedMessages=messages.slice(1).filter(message => message.html.includes("/api/auth/verify-email?token="));
   assert.ok(messages.some(message => message.to === "test1@example.test" && message.subject.includes("Änderung")));
@@ -231,6 +247,11 @@ test("Registration, resend verification, link consumption, email change and re-v
   assert.equal(users[0].email,"changed@example.test");
   assert.equal(users[0].pendingEmail,null);
   assert.ok(users[0].emailVerifiedAt);
+  assert.equal(resetTokens.some(token=>token.userId===users[0].id&&token.usedAt===null),false);
+  const staleReset=await routes.reset.POST(post("/api/password/reset",{
+    token:staleResetToken,password:"MyNewPassword123",
+  },"192.0.2.24"));
+  assert.equal(staleReset.status,400,"Email confirmation invalidates reset links sent to the old address");
   const replay=await routes.verify.POST(post("/api/auth/verify-email",{token:finalToken},"192.0.2.20"));
   assert.equal(replay.status,400);
 });
@@ -278,6 +299,69 @@ test("Reset mails, invalidating older tokens, one-time reset, and session invali
     "Login must not repeat an earlier registration welcome email");
   assert.equal(messages.some(m=>m.subject.includes("Neue Anmeldung")),false,
     "Routine logins must not block on or send repetitive security email");
+});
+
+test("Guest cart cleanup consumes only its checkout snapshot once",async()=>{
+  const storage=new Map<string,string>();
+  const previousWindow=(globalThis as any).window;
+  const previousStorage=(globalThis as any).localStorage;
+  (globalThis as any).window={dispatchEvent:()=>true};
+  (globalThis as any).localStorage={
+    getItem:(key:string)=>storage.get(key)||null,
+    setItem:(key:string,value:string)=>storage.set(key,value),
+    removeItem:(key:string)=>storage.delete(key),
+  };
+  try {
+    const cart=await import("../src/lib/guest-cart");
+    cart.addToGuestCart("product-a",2);
+    const cartId=cart.getGuestCartId();
+    cart.addToGuestCart("product-a",1);
+    cart.consumeGuestCartOrder("order-a",cartId,[{productId:"product-a",quantity:2}]);
+    assert.deepEqual(cart.getGuestCart(),[{productId:"product-a",quantity:1}]);
+    cart.consumeGuestCartOrder("order-a",cartId,[{productId:"product-a",quantity:2}]);
+    assert.deepEqual(cart.getGuestCart(),[{productId:"product-a",quantity:1}]);
+
+    cart.saveGuestCart([{productId:"product-a",quantity:1}]);
+    const newCartId=cart.getGuestCartId();
+    cart.saveGuestCart([]);
+    cart.addToGuestCart("product-a",1);
+    cart.consumeGuestCartOrder("order-c",newCartId,[{productId:"product-a",quantity:1}]);
+    assert.deepEqual(cart.getGuestCart(),[{productId:"product-a",quantity:1}]);
+
+    cart.saveGuestCart([]);
+    cart.addToGuestCart("product-b",1);
+    cart.consumeGuestCartOrder("order-b",cartId,[{productId:"product-b",quantity:1}]);
+    assert.deepEqual(cart.getGuestCart(),[{productId:"product-b",quantity:1}]);
+  } finally {
+    if (previousWindow === undefined) delete (globalThis as any).window;
+    else (globalThis as any).window=previousWindow;
+    if (previousStorage === undefined) delete (globalThis as any).localStorage;
+    else (globalThis as any).localStorage=previousStorage;
+  }
+});
+
+test("Client IP headers are trusted only behind an explicitly configured proxy",async()=>{
+  const {getClientIp}=await import("../src/lib/rate-limit");
+  const previousTrustedProxy=process.env.TRUSTED_PROXY;
+  const previousVercel=process.env.VERCEL;
+  try {
+    delete process.env.VERCEL;
+    process.env.TRUSTED_PROXY="0";
+    const request=new Request("https://www.alps3dp.ch",{
+      headers:{"x-real-ip":"192.0.2.40","x-forwarded-for":"192.0.2.41"},
+    });
+    assert.equal(getClientIp(request),"unknown");
+    process.env.TRUSTED_PROXY="1";
+    assert.equal(getClientIp(request),"192.0.2.40");
+    assert.equal(getClientIp(new Request("https://www.alps3dp.ch",{
+      headers:{"x-forwarded-for":"invalid, 192.0.2.42"},
+    })),"192.0.2.42");
+  } finally {
+    if (previousTrustedProxy === undefined) delete process.env.TRUSTED_PROXY;
+    else process.env.TRUSTED_PROXY=previousTrustedProxy;
+    if (previousVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL=previousVercel;
+  }
 });
 
 test("Support form generates both owner enquiry and customer acknowledgment",async()=>{

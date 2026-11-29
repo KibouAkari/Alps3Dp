@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { getAppBaseUrl } from "@/lib/app-url";
-import { db, lockUserForUpdate } from "@/lib/db";
+import { db, lockEmailReservation, lockUserForUpdate } from "@/lib/db";
 import { sendEmailChangeNotice, sendVerifyEmail } from "@/lib/mail";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { createOpaqueToken, hashOpaqueToken, verifyPassword } from "@/lib/security";
@@ -64,6 +64,7 @@ export async function PATCH(request: Request) {
   try {
     result = await db.$transaction(async (tx) => {
     await lockUserForUpdate(tx, user.id);
+    await lockEmailReservation(tx, newEmail);
     const currentUser = await tx.user.findUnique({
       where: { id: user.id },
       select: { id: true, email: true },
