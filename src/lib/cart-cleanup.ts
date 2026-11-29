@@ -15,10 +15,11 @@ export async function removeOrderedItemsFromCart(
     if (!cart) return;
 
     for (const [productId, quantity] of quantities) {
-      const current = await tx.cartItem.findUnique({
-        where: { cartId_productId: { cartId: cart.id, productId } },
-        select: { id: true, quantity: true },
-      });
+      const [current] = await tx.$queryRaw<Array<{ id: string; quantity: number }>>`
+        SELECT "id", "quantity" FROM "CartItem"
+        WHERE "cartId" = ${cart.id} AND "productId" = ${productId}
+        FOR UPDATE
+      `;
       if (!current) continue;
 
       if (current.quantity > quantity) {
