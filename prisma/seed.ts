@@ -30,6 +30,9 @@ async function main() {
 
   const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail } });
   if (existingAdmin) {
+    if (existingAdmin.role !== "ADMIN") {
+      throw new Error("Das Konto für ADMIN_EMAIL ist kein Admin und wird nicht automatisch hochgestuft.");
+    }
     await prisma.user.update({
       where: { id: existingAdmin.id },
       data: {
