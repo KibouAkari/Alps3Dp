@@ -1,14 +1,15 @@
 import { PaymentResult } from "@/components/payment-result";
-import { db } from "@/lib/db";
+import { getSuccessPageOrder } from "@/lib/success-order";
+import { getSessionUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-export default async function SuccessPage({ searchParams }: { searchParams: Promise<{ order?: string }> }) {
-  const { order: orderId } = await searchParams;
-  const order = orderId ? await db.order.findUnique({
-    where: { id: orderId },
-    select: { status: true, userId: true, guestCartId: true, items: { select: { productId: true, quantity: true } } },
-  }) : null;
+export default async function SuccessPage({ searchParams }: { searchParams: Promise<{ order?: string; access?: string }> }) {
+  const { order: orderId, access } = await searchParams;
+  const user = await getSessionUser();
+  const order = orderId
+    ? await getSuccessPageOrder(orderId, user?.id || null, access && /^[a-f0-9]{64}$/.test(access) ? access : undefined)
+    : null;
   const variant = order?.status === "PAID" || order?.status === "SHIPPED"
     ? "success"
     : order?.status === "PENDING"
@@ -17,7 +18,7 @@ export default async function SuccessPage({ searchParams }: { searchParams: Prom
   return (
     <PaymentResult
       variant={variant}
-      orderId={orderId}
+      orderId={order ? orderId : undefined}
       guestCartId={!order?.userId ? order?.guestCartId || undefined : undefined}
       orderedItems={order?.items || []}
     />

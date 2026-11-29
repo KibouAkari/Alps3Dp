@@ -158,6 +158,7 @@ model Order {
   paymentMethod         PaymentMethod
   paymentReference      String?
   guestCartId           String?
+  guestAccessTokenHash  String?  @unique
   savedPaymentMethodId  String?  // Reference to saved payment method used
   customerEmail         String
   customerName          String

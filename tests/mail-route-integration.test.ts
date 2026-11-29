@@ -13,6 +13,7 @@ const sessions: Session[] = [];
 const messages: Mail[] = [];
 let counter = 0;
 let order: Record<string, any> | null = null;
+let sessionCookie: string | null = null;
 const originalFetch = globalThis.fetch;
 const empty = () => ({ count: 0 });
 const userLocks = new Map<string, Promise<void>>();
@@ -80,12 +81,19 @@ const testDb: any = {
     deleteMany: async ({where}:any) => {
       let removed=0;
       for(let i=sessions.length-1;i>=0;i--)
-        if(sessions[i].userId===where.userId){sessions.splice(i,1);removed++;}
+        if(sessions[i].userId===where.userId&&
+          (!where.tokenHash?.not||sessions[i].tokenHash!==where.tokenHash.not)){
+          sessions.splice(i,1);removed++;
+        }
       return {count:removed};
     },
   },
   order: {
     findUnique: async ({where}:any) => order?.id===where.id ? order : null,
+    findFirst: async ({where}:any) => order?.id===where.id&&
+      (where.userId===undefined||order?.userId===where.userId)&&
+      (where.guestAccessTokenHash===undefined||order?.guestAccessTokenHash===where.guestAccessTokenHash)
+        ? order : null,
     updateMany: async ({where,data}:any) => {
       if(!order||order.id!==where.id||!where.status?.in?.includes(order.status))return {count:0};
       Object.assign(order,data);return {count:1};
@@ -165,8 +173,10 @@ test.before(async()=>{
     import("../src/app/api/contact/route"),
     import("../src/app/api/webhooks/payment/route"),
     import("../src/app/api/account/email/route"),
+    import("../src/app/api/account/password/route"),
+    import("../src/lib/success-order"),
   ]);
-  const keys=["register","login","verify","resend","forgot","reset","contact","webhook","changeEmail"];
+  const keys=["register","login","verify","resend","forgot","reset","contact","webhook","changeEmail","changePassword","successOrder"];
   keys.forEach((key,i)=>{routes[key]=modules[i];});
 });
 test.after(()=>{globalThis.fetch=originalFetch;delete (globalThis as unknown as {prisma?:unknown}).prisma;});
@@ -198,6 +208,7 @@ test("Registration, resend verification, link consumption, email change and re-v
   // serialize recipient reads and leave only one usable verification link.
   const cookie=result.headers.get("set-cookie");
   assert.ok(cookie);
+  sessionCookie=cookie;
   const resendRequest=new Request("https://www.alps3dp.ch/api/auth/resend-verification",{
     method:"POST",headers:{"cookie":cookie!,"x-forwarded-for":"192.0.2.16"},
   });
@@ -256,6 +267,27 @@ test("Registration, resend verification, link consumption, email change and re-v
   assert.equal(replay.status,400);
 });
 
+test("Signed-in password changes revoke pending email changes atomically",async()=>{
+  assert.ok(sessionCookie);
+  users[0].pendingEmail="attacker@example.test";
+  verifyTokens.push({
+    id:"pending-email-token",
+    userId:users[0].id,
+    tokenHash:"pending-email-token-hash",
+    usedAt:null,
+    expiresAt:new Date(Date.now()+60_000),
+  });
+  const response=await routes.changePassword.PATCH(new Request("https://www.alps3dp.ch/api/account/password",{
+    method:"PATCH",
+    headers:{"content-type":"application/json","cookie":sessionCookie!,"x-forwarded-for":"192.0.2.28"},
+    body:JSON.stringify({currentPassword:"CorrectPassword123",newPassword:"ChangedPassword123"}),
+  }));
+  assert.equal(response.status,200);
+  assert.equal(users[0].pendingEmail,null);
+  assert.equal(verifyTokens.some(token=>token.userId===users[0].id),false);
+  assert.equal(sessions.length,1,"The current session remains active");
+});
+
 test("Reset mails, invalidating older tokens, one-time reset, and session invalidation",async()=>{
   messages.length=0;
   const [first,second]=await Promise.all([
@@ -272,6 +304,14 @@ test("Reset mails, invalidating older tokens, one-time reset, and session invali
 
   const before=sessions.length;
   assert.ok(before>0);
+  users[0].pendingEmail="another-attacker@example.test";
+  verifyTokens.push({
+    id:"pending-email-token-reset",
+    userId:users[0].id,
+    tokenHash:"pending-email-token-reset-hash",
+    usedAt:null,
+    expiresAt:new Date(Date.now()+60_000),
+  });
   const resetResults=[];
   for (const [index,token] of resetTokensFromMail.entries()) {
     const response=await routes.reset.POST(post("/api/password/reset",{
@@ -283,6 +323,8 @@ test("Reset mails, invalidating older tokens, one-time reset, and session invali
   const acceptedToken=resetResults.find(result=>result.status===200)?.token;
   assert.ok(acceptedToken);
   assert.equal(sessions.length,0,"All old sessions must be invalidated");
+  assert.equal(users[0].pendingEmail,null);
+  assert.equal(verifyTokens.some(token=>token.userId===users[0].id),false);
   const replay=await routes.reset.POST(post("/api/password/reset",{
     token:acceptedToken,password:"AnotherPassword123",
   },"192.0.2.24"));
@@ -299,6 +341,31 @@ test("Reset mails, invalidating older tokens, one-time reset, and session invali
     "Login must not repeat an earlier registration welcome email");
   assert.equal(messages.some(m=>m.subject.includes("Neue Anmeldung")),false,
     "Routine logins must not block on or send repetitive security email");
+});
+
+test("Guest success-order data requires its capability and account-order ownership",async()=>{
+  const {hashOpaqueToken}=await import("../src/lib/security");
+  const previousOrder=order;
+  const guestAccess="a".repeat(64);
+  try {
+    order={
+      id:"guest-order",
+      status:"PAID",
+      userId:null,
+      guestCartId:"guest-cart-id",
+      guestAccessTokenHash:hashOpaqueToken(guestAccess),
+      items:[{productId:"private-product",quantity:2}],
+    };
+    assert.equal(await routes.successOrder.getSuccessPageOrder("guest-order",null),null);
+    assert.equal(await routes.successOrder.getSuccessPageOrder("guest-order",null,"b".repeat(64)),null);
+    assert.deepEqual(await routes.successOrder.getSuccessPageOrder("guest-order",null,guestAccess),order);
+
+    order={...order,id:"account-order",userId:"owner-id"};
+    assert.equal(await routes.successOrder.getSuccessPageOrder("account-order","other-id"),null);
+    assert.deepEqual(await routes.successOrder.getSuccessPageOrder("account-order","owner-id"),order);
+  } finally {
+    order=previousOrder;
+  }
 });
 
 test("Guest cart cleanup consumes only its checkout snapshot once",async()=>{

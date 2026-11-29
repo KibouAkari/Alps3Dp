@@ -41,7 +41,3 @@ CREATE UNIQUE INDEX "User_pendingEmail_key" ON "User"("pendingEmail");
 
 -- AddForeignKey
 ALTER TABLE "Order" ADD CONSTRAINT "Order_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- Older guest checkout created throwaway users only to satisfy Order.userId.
--- Their orders remain in accounting with a null user reference.
-DELETE FROM "User" WHERE "email" LIKE 'guest.%@alps3dp.internal';

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { db } from "@/lib/db";
+import { db, lockUserForUpdate } from "@/lib/db";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { hashPassword, hashOpaqueToken, verifyPassword } from "@/lib/security";
 import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
@@ -46,32 +46,36 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Neues Passwort muss sich unterscheiden." }, { status: 400 });
   }
 
-  const user = await db.user.findUnique({ where: { id: sessionUser.id } });
-  if (!user) {
-    return NextResponse.json({ error: "Benutzer nicht gefunden." }, { status: 404 });
-  }
-
-  const passwordOk = await verifyPassword(parsed.data.currentPassword, user.passwordHash);
-  if (!passwordOk) {
-    return NextResponse.json({ error: "Aktuelles Passwort ist falsch." }, { status: 401 });
-  }
-
-  await db.user.update({
-    where: { id: user.id },
-    data: {
-      passwordHash: await hashPassword(parsed.data.newPassword),
-    },
-  });
-
-  // Keep the current session alive but sign the account out everywhere else,
-  // in case the old password had leaked and another session is compromised.
   const currentToken = getSessionTokenFromRequest(request);
-  await db.userSession.deleteMany({
-    where: {
-      userId: user.id,
-      ...(currentToken ? { tokenHash: { not: hashOpaqueToken(currentToken) } } : {}),
-    },
+  const passwordHash = await hashPassword(parsed.data.newPassword);
+  const result = await db.$transaction(async (tx) => {
+    await lockUserForUpdate(tx, sessionUser.id);
+    const user = await tx.user.findUnique({
+      where: { id: sessionUser.id },
+      select: { passwordHash: true },
+    });
+    if (!user) return "missing" as const;
+    if (!(await verifyPassword(parsed.data.currentPassword, user.passwordHash))) {
+      return "invalid" as const;
+    }
+
+    await tx.user.update({
+      where: { id: sessionUser.id },
+      data: { passwordHash, pendingEmail: null },
+    });
+    await tx.emailVerificationToken.deleteMany({ where: { userId: sessionUser.id } });
+    // Keep the current session alive but sign the account out everywhere else.
+    await tx.userSession.deleteMany({
+      where: {
+        userId: sessionUser.id,
+        ...(currentToken ? { tokenHash: { not: hashOpaqueToken(currentToken) } } : {}),
+      },
+    });
+    return "updated" as const;
   });
+
+  if (result === "missing") return NextResponse.json({ error: "Benutzer nicht gefunden." }, { status: 404 });
+  if (result === "invalid") return NextResponse.json({ error: "Aktuelles Passwort ist falsch." }, { status: 401 });
 
   return NextResponse.json({ success: true, message: "Passwort wurde aktualisiert." });
 }

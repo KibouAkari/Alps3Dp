@@ -5,6 +5,7 @@ import { getAppBaseUrl } from "@/lib/app-url";
 import { db } from "@/lib/db";
 import { getStripe } from "@/lib/payments";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { createOpaqueToken, hashOpaqueToken } from "@/lib/security";
 import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 import { getShippingCents } from "@/lib/site-settings";
 
@@ -198,11 +199,13 @@ export async function POST(request: Request) {
   }
 
   const orderUserId = sessionUser?.id || null;
+  const guestAccessToken = isGuest ? createOpaqueToken() : null;
 
   const order = await db.order.create({
     data: {
       userId: orderUserId,
       guestCartId: isGuest ? parsed.data.guestCartId : null,
+      guestAccessTokenHash: guestAccessToken ? hashOpaqueToken(guestAccessToken) : null,
       status: "PENDING",
       subtotalCents,
       shippingCents,
@@ -249,7 +252,7 @@ export async function POST(request: Request) {
       customer_email: order.customerEmail,
       client_reference_id: order.id,
       metadata: { orderId: order.id, ...(orderUserId ? { userId: orderUserId } : {}) },
-      success_url: `${appUrl}/success?order=${order.id}`,
+      success_url: `${appUrl}/success?order=${order.id}${guestAccessToken ? `&access=${guestAccessToken}` : ""}`,
       cancel_url: `${appUrl}/failed?order=${order.id}`,
       line_items: [
         ...order.items.map((item) => ({

@@ -79,11 +79,12 @@ export async function POST(request: Request) {
       }
       await tx.user.update({
         where: { id: tokenRecord.userId },
-        data: { passwordHash },
+        data: { passwordHash, pendingEmail: null },
       });
       await tx.passwordResetToken.deleteMany({
         where: { userId: tokenRecord.userId, usedAt: null },
       });
+      await tx.emailVerificationToken.deleteMany({ where: { userId: tokenRecord.userId } });
       // Revoke every existing session after the password is changed.
       await tx.userSession.deleteMany({ where: { userId: tokenRecord.userId } });
     });
