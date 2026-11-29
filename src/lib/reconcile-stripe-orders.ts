@@ -35,17 +35,19 @@ export async function reconcileRecentStripeOrders(adminId: string) {
       }
 
       if (checkout.payment_status === "paid" && checkout.status === "complete") {
-        const updated = await db.order.updateMany({
-          where: { id: order.id, status: { in: ["PENDING", "FAILED"] } },
-          data: { status: "PAID", paidAt: new Date(), paymentReference: checkout.id },
+        const updated = await db.$transaction(async (tx) => {
+          const result = await tx.order.updateMany({
+            where: { id: order.id, status: { in: ["PENDING", "FAILED"] } },
+            data: { status: "PAID", paidAt: new Date(), paymentReference: checkout.id },
+          });
+          if (result.count && order.userId) {
+            await removeOrderedItemsFromCart(tx, order.userId, order.items);
+          }
+          return result;
         });
         if (updated.count === 0) continue;
 
         reconciled += 1;
-        if (order.userId) {
-          await removeOrderedItemsFromCart(order.userId, order.items);
-        }
-
         try {
           await sendOrderEmailsForOrder(order);
         } catch (error) {

@@ -14,10 +14,12 @@ const messages: Mail[] = [];
 let counter = 0;
 let order: Record<string, any> | null = null;
 let sessionCookie: string | null = null;
+let failCartLookup = false;
 const originalFetch = globalThis.fetch;
 const empty = () => ({ count: 0 });
 const userLocks = new Map<string, Promise<void>>();
 const rateBuckets = new Map<string, {count:number;resetAt:Date}>();
+let afterUserRead: (() => Promise<void>) | undefined;
 
 function tokenMatches(record: Token, where: Record<string,any>) {
   return record.tokenHash === where.tokenHash &&
@@ -26,9 +28,11 @@ function tokenMatches(record: Token, where: Record<string,any>) {
 }
 const testDb: any = {
   user: {
-    findUnique: async ({where}: any) => {
+    findUnique: async ({where,select}: any) => {
       const user=users.find(u => where.email ? u.email === where.email : u.id === where.id);
-      return user ? {...user} : null;
+      const snapshot=user ? {...user} : null;
+      if (!select && afterUserRead) await afterUserRead();
+      return snapshot;
     },
     findFirst: async ({where}: any) => users.find(u => where.id?.not && u.id === where.id.not ? false : where.username
       ? Boolean(u.username && u.username === where.username)
@@ -99,11 +103,15 @@ const testDb: any = {
       Object.assign(order,data);return {count:1};
     },
   },
-  cart:{findUnique:async()=>null},
+  cart:{findUnique:async()=>{
+    if (failCartLookup) throw new Error("cart lookup failed");
+    return null;
+  }},
   cartItem:{deleteMany:async()=>empty()},
   $transaction: async (steps:any) => {
     if (typeof steps !== "function") return Promise.all(steps);
     const releases: Array<() => void> = [];
+    const savedOrder=order ? {...order} : null;
     const tx = {
       ...testDb,
       $queryRaw: async (_query: TemplateStringsArray, userId: string) => {
@@ -122,6 +130,9 @@ const testDb: any = {
     };
     try {
       return await steps(tx);
+    } catch (error) {
+      if (order && savedOrder) Object.assign(order,savedOrder);
+      throw error;
     } finally {
       releases.reverse().forEach(release => release());
     }
@@ -265,6 +276,38 @@ test("Registration, resend verification, link consumption, email change and re-v
   assert.equal(staleReset.status,400,"Email confirmation invalidates reset links sent to the old address");
   const replay=await routes.verify.POST(post("/api/auth/verify-email",{token:finalToken},"192.0.2.20"));
   assert.equal(replay.status,400);
+});
+
+test("Email changes reject a password changed after the initial read",async()=>{
+  assert.ok(sessionCookie);
+  let release!: () => void;
+  let signalRead!: () => void;
+  const read=new Promise<void>(resolve => {signalRead=resolve;});
+  const resume=new Promise<void>(resolve => {release=resolve;});
+  afterUserRead=async()=>{afterUserRead=undefined;signalRead();await resume;};
+  const changeEmail=routes.changeEmail.PATCH(new Request("https://www.alps3dp.ch/api/account/email",{
+    method:"PATCH",
+    headers:{"content-type":"application/json","cookie":sessionCookie!,"x-forwarded-for":"192.0.2.29"},
+    body:JSON.stringify({newEmail:"attacker@example.test",currentPassword:"CorrectPassword123"}),
+  }));
+  await read;
+  const changePassword=(currentPassword:string,newPassword:string)=>routes.changePassword.PATCH(new Request(
+    "https://www.alps3dp.ch/api/account/password",{
+      method:"PATCH",
+      headers:{"content-type":"application/json","cookie":sessionCookie!,"x-forwarded-for":"192.0.2.30"},
+      body:JSON.stringify({currentPassword,newPassword}),
+    }));
+  try {
+    assert.equal((await changePassword("CorrectPassword123","TemporaryPassword123")).status,200);
+  } finally {
+    release();
+  }
+  const messageCount=messages.length;
+  assert.equal((await changeEmail).status,401);
+  assert.equal(users[0].pendingEmail,null);
+  assert.equal(verifyTokens.some(token=>token.userId===users[0].id),false);
+  assert.equal(messages.length,messageCount);
+  assert.equal((await changePassword("TemporaryPassword123","CorrectPassword123")).status,200);
 });
 
 test("Signed-in password changes revoke pending email changes atomically",async()=>{
@@ -450,7 +493,7 @@ test("Signed Stripe paid event sends customer and both operator emails, replay i
     createdAt:new Date("2026-11-25T10:00:00Z"),userId:users[0].id,
     shippingAddress1:"Testweg 2",shippingAddress2:null,
     shippingZip:"8000",shippingCity:"Zürich",shippingCountry:"CH",
-    items:[{product:{title:"3D Teil"},unitCents:4990,quantity:1}],
+    items:[{productId:"test-product",product:{title:"3D Teil"},unitCents:4990,quantity:1}],
   };
   const stripe=new Stripe(process.env.STRIPE_SECRET_KEY!,{apiVersion:"2025-08-27.basil"});
   const event={
@@ -465,6 +508,14 @@ test("Signed Stripe paid event sends customer and both operator emails, replay i
   const request=()=>new Request("https://www.alps3dp.ch/api/webhooks/payment",{
     method:"POST",headers:{"stripe-signature":signature},body:payload,
   });
+  failCartLookup=true;
+  try {
+    await assert.rejects(routes.webhook.POST(request()),/cart lookup failed/);
+  } finally {
+    failCartLookup=false;
+  }
+  assert.equal(order.status,"PENDING","A failed cleanup must roll back the payment transition");
+  assert.equal(messages.length,0);
   const first=await routes.webhook.POST(request());
   assert.equal(first.status,200);
   assert.equal(order.status,"PAID");

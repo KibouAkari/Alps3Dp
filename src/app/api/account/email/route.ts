@@ -60,16 +60,17 @@ export async function PATCH(request: Request) {
 
   const verifyToken = createOpaqueToken();
 
-  let result: "missing" | "same" | "taken" | "updated";
+  let result: "missing" | "invalid" | "same" | "taken" | "updated";
   try {
     result = await db.$transaction(async (tx) => {
     await lockUserForUpdate(tx, user.id);
     await lockEmailReservation(tx, newEmail);
     const currentUser = await tx.user.findUnique({
       where: { id: user.id },
-      select: { id: true, email: true },
+      select: { id: true, email: true, passwordHash: true },
     });
     if (!currentUser) return "missing" as const;
+    if (currentUser.passwordHash !== user.passwordHash) return "invalid" as const;
     if (currentUser.email === newEmail) return "same" as const;
 
     const taken = await tx.user.findFirst({ where: { OR: [{ email: newEmail }, { pendingEmail: newEmail }] }, select: { id: true } });
@@ -99,6 +100,9 @@ export async function PATCH(request: Request) {
   }
   if (result === "missing") {
     return NextResponse.json({ error: "Benutzer nicht gefunden." }, { status: 404 });
+  }
+  if (result === "invalid") {
+    return NextResponse.json({ error: "Aktuelles Passwort ist falsch." }, { status: 401 });
   }
   if (result === "same") {
     return NextResponse.json({ error: "Neue E-Mail ist identisch zur aktuellen." }, { status: 400 });
