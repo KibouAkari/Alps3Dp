@@ -1,5 +1,26 @@
 import { PaymentResult } from "@/components/payment-result";
+import { getSuccessPageOrder } from "@/lib/success-order";
+import { getSessionUser } from "@/lib/session";
 
-export default function SuccessPage() {
-  return <PaymentResult variant="success" />;
+export const dynamic = "force-dynamic";
+
+export default async function SuccessPage({ searchParams }: { searchParams: Promise<{ order?: string; access?: string }> }) {
+  const { order: orderId, access } = await searchParams;
+  const user = await getSessionUser();
+  const order = orderId
+    ? await getSuccessPageOrder(orderId, user?.id || null, access && /^[a-f0-9]{64}$/.test(access) ? access : undefined)
+    : null;
+  const variant = order?.status === "PAID" || order?.status === "SHIPPED"
+    ? "success"
+    : order?.status === "PENDING"
+      ? "pending"
+      : "failed";
+  return (
+    <PaymentResult
+      variant={variant}
+      orderId={order ? orderId : undefined}
+      guestCartId={!order?.userId ? order?.guestCartId || undefined : undefined}
+      orderedItems={order?.items || []}
+    />
+  );
 }

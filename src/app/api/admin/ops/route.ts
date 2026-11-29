@@ -5,14 +5,15 @@ import { requireAdminFromRequest } from "@/lib/admin-auth";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { db } from "@/lib/db";
 import { sendOrderEmailsForOrder } from "@/lib/mail";
-import { getStripe, getStripeConfigurationError } from "@/lib/payments";
+import { getStripe } from "@/lib/payments";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { reconcileRecentStripeOrders } from "@/lib/reconcile-stripe-orders";
 
 // Admin-only utility actions for staging/QA: simulate an order to test the
 // email pipeline, or reset dashboard demo data. Destructive actions require
 // an explicit confirmation string in addition to admin auth.
 const schema = z.object({
-  action: z.enum(["simulate-order-and-email", "simulate-stripe-checkout", "reset-dashboard-data"]),
+  action: z.enum(["simulate-order-and-email", "simulate-stripe-checkout", "reset-dashboard-data", "reconcile-stripe-orders"]),
   email: z.string().email().optional(),
   confirmation: z.string().optional(),
 });
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Nicht autorisiert." }, { status: 401 });
   }
 
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkRateLimit({
     namespace: "admin-ops",
     identifier: `${admin.id}:${getClientIp(request)}`,
     limit: 30,
@@ -111,7 +112,7 @@ export async function POST(request: Request) {
     const stripe = getStripe();
     if (!stripe) {
       return NextResponse.json(
-        { error: `Stripe ist nicht korrekt konfiguriert: ${getStripeConfigurationError()}` },
+        { error: "Die Zahlungsfunktion ist vorübergehend nicht verfügbar." },
         { status: 503 },
       );
     }
@@ -181,12 +182,19 @@ export async function POST(request: Request) {
       });
     } catch (error) {
       console.error("[admin:ops:stripe-test]", error);
-      const stripeMessage = error instanceof Error ? error.message : "Unbekannter Stripe-Fehler";
-      return NextResponse.json({ error: `Stripe-Testsession fehlgeschlagen: ${stripeMessage}` }, { status: 502 });
+      return NextResponse.json({ error: "Stripe-Testsession konnte nicht erstellt werden." }, { status: 502 });
     }
   }
 
+  if (parsed.data.action === "reconcile-stripe-orders") {
+    const reconciled = await reconcileRecentStripeOrders(admin.id);
+    return NextResponse.json({ success: true, reconciled });
+  }
+
   if (parsed.data.action === "reset-dashboard-data") {
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json({ error: "Dashboard-Testdaten können in Produktion nicht zurückgesetzt werden." }, { status: 403 });
+    }
     if (parsed.data.confirmation !== "RESET") {
       return NextResponse.json(
         {
@@ -197,7 +205,7 @@ export async function POST(request: Request) {
     }
 
     const [deletedOrders, deletedCartItems, resetClicks] = await db.$transaction([
-      db.order.deleteMany({}),
+      db.order.deleteMany({ where: { paymentProvider: { in: ["manual-test", "stripe-test"] } } }),
       db.cartItem.deleteMany({}),
       db.product.updateMany({ data: { clicks: 0 } }),
     ]);

@@ -2,18 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { getSessionUserFromToken, AUTH_COOKIE_NAME } from "@/lib/session";
+import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 // Update/delete a single saved payment method reference; every handler
 // re-checks ownership before mutating anything.
-function getCookieToken(request: Request) {
-  return request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(`${AUTH_COOKIE_NAME}=`))
-    ?.split("=")[1];
-}
 
 const updatePaymentMethodSchema = z.object({
   last4: z.string().max(4).optional(),
@@ -28,7 +20,7 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ methodId: string }> }
 ) {
-  const user = await getSessionUserFromToken(getCookieToken(request));
+  const user = await getSessionUserFromToken(getSessionTokenFromRequest(request));
 
   if (!user) {
     return NextResponse.json({ error: "Nicht authentifiziert." }, { status: 401 });
@@ -81,7 +73,7 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ methodId: string }> }
 ) {
-  const user = await getSessionUserFromToken(getCookieToken(request));
+  const user = await getSessionUserFromToken(getSessionTokenFromRequest(request));
 
   if (!user) {
     return NextResponse.json({ error: "Nicht authentifiziert." }, { status: 401 });

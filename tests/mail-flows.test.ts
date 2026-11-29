@@ -149,7 +149,8 @@ test("Support sends owner request plus customer acknowledgment", async () => {
   assert.equal(customer.to, "customer@example.test");
   assert.match(manager.html, /&lt;script&gt;/);
   assert.doesNotMatch(manager.html, /<script>/);
-  assert.match(customer.text, /Hallo/);
+  assert.match(customer.text, /Kontaktanfrage erhalten/);
+  assert.doesNotMatch(customer.text, /Betreff|Nachricht|User-provided/);
   sent.forEach(assertBrandAndFallback);
 });
 

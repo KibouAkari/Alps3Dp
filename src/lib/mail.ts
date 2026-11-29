@@ -123,8 +123,9 @@ function getMailSender(): MailSender | null {
     });
     cachedMailSender = {
       provider,
-      sendMail: async ({ idempotencyKey: _idempotencyKey, ...payload }) => {
+      sendMail: async ({ idempotencyKey, ...payload }) => {
         // SMTP has no provider-level deduplication; ignored key is intentional.
+        void idempotencyKey;
         await transporter.sendMail(payload);
       },
     };
@@ -314,6 +315,15 @@ export async function sendVerifyEmail(to: string, verifyUrl: string) {
       contentHtml: `<p style="margin:0 0 10px;">Bitte bestätige deine E-Mail-Adresse, um dein Konto bei ${escapeHtml(brand.name)} zu aktivieren.</p>${renderButton(verifyUrl, "E-Mail bestätigen", brand)}${renderLinkFallback(verifyUrl)}`,
     }),
   );
+}
+
+export async function sendEmailChangeNotice(to: string, newEmail: string) {
+  const brand = getBrandConfig();
+  await sendMail(to, "Änderung deiner Konto-E-Mail angefragt", renderMailShell({
+    title: "E-Mail-Änderung angefragt",
+    preview: "Deine bisherige E-Mail bleibt aktiv, bis die neue Adresse bestätigt ist.",
+    contentHtml: `<p>Für dein Alps3Dp-Konto wurde eine Änderung der E-Mail-Adresse auf <strong>${escapeHtml(newEmail)}</strong> angefragt. Die Änderung wird erst nach Bestätigung der neuen Adresse wirksam. Falls du das nicht warst, ändere bitte dein Passwort und kontaktiere den Support unter <a href="mailto:${escapeHtml(brand.supportEmail)}">${escapeHtml(brand.supportEmail)}</a>.</p>`,
+  }));
 }
 
 // Sent right after registration: welcome + verification in a single mail so
@@ -536,7 +546,7 @@ export async function sendContactMessage(params: {
       renderMailShell({
         title: `Danke, ${params.firstName} ${params.lastName}`, 
         preview: "Wir melden uns so schnell wie möglich bei dir.",
-        contentHtml: `<p>Wir haben deine Nachricht zum Thema "${safeSubject}" erhalten und melden uns so schnell wie möglich.</p><p style="margin-top:14px;color:#64748b;font-size:13px;">Deine Nachricht:<br />${safeMessage}</p>`,
+        contentHtml: `<p>Wir haben deine Kontaktanfrage erhalten und melden uns so schnell wie möglich bei dir.</p>`,
       }),
       { replyTo: brand.supportEmail, category: "support" },
     );

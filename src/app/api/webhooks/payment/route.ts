@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 
+import { removeOrderedItemsFromCart } from "@/lib/cart-cleanup";
 import { db } from "@/lib/db";
 import { sendOrderEmailsForOrder } from "@/lib/mail";
 import { getStripe } from "@/lib/payments";
@@ -59,47 +60,55 @@ export async function POST(request: Request) {
       }
 
       if (typeof session.amount_total === "number" && session.amount_total !== existingOrder.totalCents) {
+        console.error("[webhook:payment:amount-mismatch]", {
+          orderId,
+          sessionId: session.id,
+          expectedCents: existingOrder.totalCents,
+          receivedCents: session.amount_total,
+        });
         return NextResponse.json({ received: true, ignored: "amount-mismatch" });
       }
 
       // Conditioning the update on the current status makes this handler safe
       // to run more than once for the same event (Stripe retries webhooks).
-      const updateResult = await db.order.updateMany({
-        where: {
-          id: orderId,
-          status: {
-            in: ["PENDING", "FAILED"],
-          },
-        },
-        data: {
-          status: "PAID",
-          paidAt: new Date(),
-          paymentReference: session.id,
-        },
-      });
-
-      if (updateResult.count === 0) {
-        return NextResponse.json({ received: true, deduplicated: true });
-      }
-
-      const order = await db.order.findUnique({
-        where: { id: orderId },
-        include: {
-          items: {
-            include: {
-              product: true,
+      const order = await db.$transaction(async (tx) => {
+        const updateResult = await tx.order.updateMany({
+          where: {
+            id: orderId,
+            status: {
+              in: ["PENDING", "FAILED"],
             },
           },
-        },
+          data: {
+            status: "PAID",
+            paidAt: new Date(),
+            paymentReference: session.id,
+          },
+        });
+
+        if (updateResult.count === 0) {
+          return null;
+        }
+
+        const order = await tx.order.findUnique({
+          where: { id: orderId },
+          include: {
+            items: {
+              include: {
+                product: true,
+              },
+            },
+          },
+        });
+
+        if (order?.userId) {
+          await removeOrderedItemsFromCart(tx, order.userId, order.items);
+        }
+        return order;
       });
 
       if (!order) {
         return NextResponse.json({ received: true, deduplicated: true });
-      }
-
-      const cart = await db.cart.findUnique({ where: { userId: order.userId } });
-      if (cart) {
-        await db.cartItem.deleteMany({ where: { cartId: cart.id } });
       }
 
       // Order is already marked PAID above; a mail failure must not make

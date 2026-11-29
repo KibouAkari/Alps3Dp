@@ -1,11 +1,11 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getAppBaseUrl } from "@/lib/app-url";
 import { db } from "@/lib/db";
-import { getStripe, getStripeConfigurationError } from "@/lib/payments";
+import { getStripe } from "@/lib/payments";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { hashPassword, createOpaqueToken } from "@/lib/security";
+import { createOpaqueToken, hashOpaqueToken } from "@/lib/security";
 import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 import { getShippingCents } from "@/lib/site-settings";
 
@@ -16,11 +16,12 @@ import { getShippingCents } from "@/lib/site-settings";
 // src/app/api/webhooks/payment/route.ts.
 const guestItemSchema = z.object({
   productId: z.string().min(1),
-  quantity: z.number().int().positive(),
+  quantity: z.number().int().min(1).max(20),
 });
 
 const checkoutSchema = z.object({
-  guestItems: z.array(guestItemSchema).optional(),
+  guestItems: z.array(guestItemSchema).max(100).optional(),
+  guestCartId: z.string().uuid().optional(),
   addressId: z.string().optional(),
   firstName: z.string().min(1).optional(),
   lastName: z.string().min(1).optional(),
@@ -36,7 +37,7 @@ const checkoutSchema = z.object({
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
-  const ipRateLimit = checkRateLimit({
+  const ipRateLimit = await checkRateLimit({
     namespace: "checkout-ip",
     identifier: ip,
     limit: 12,
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
 
   // Per-user rate limit for logged-in users
   if (!isGuest) {
-    const userRateLimit = checkRateLimit({
+    const userRateLimit = await checkRateLimit({
       namespace: "checkout-user",
       identifier: sessionUser!.id,
       limit: 8,
@@ -79,21 +80,16 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Bitte alle Pflichtfelder korrekt ausfüllen." }, { status: 400 });
   }
+  if (isGuest && !parsed.data.guestCartId) {
+    return NextResponse.json({ error: "Der Gastwarenkorb konnte nicht bestätigt werden." }, { status: 400 });
+  }
 
-  // For logged-in users, check email verification
-  // TEMPORARILY DISABLED: mail delivery isn't configured yet, re-enable once it is.
-  // if (!isGuest) {
-  //   const account = await db.user.findUnique({
-  //     where: { id: sessionUser!.id },
-  //     select: { emailVerifiedAt: true },
-  //   });
-  //   if (!account?.emailVerifiedAt) {
-  //     return NextResponse.json(
-  //       { error: "Bitte bestätige zuerst deine E-Mail-Adresse." },
-  //       { status: 403 },
-  //     );
-  //   }
-  // }
+  if (!isGuest) {
+    const account = await db.user.findUnique({ where: { id: sessionUser!.id }, select: { emailVerifiedAt: true } });
+    if (!account?.emailVerifiedAt) {
+      return NextResponse.json({ error: "Bitte bestätige zuerst deine E-Mail-Adresse." }, { status: 403 });
+    }
+  }
 
   // Resolve address
   let addressData = { firstName: "", lastName: "", address1: "", address2: "", zip: "", city: "", country: "CH" };
@@ -130,7 +126,6 @@ export async function POST(request: Request) {
   // Resolve cart items
   type CartLine = { productId: string; quantity: number; unitCents: number; title: string };
   let cartLines: CartLine[] = [];
-  let cartDbId: string | null = null;
 
   if (isGuest) {
     // Guest: items come from request body
@@ -138,22 +133,24 @@ export async function POST(request: Request) {
     if (!guestItems || guestItems.length === 0) {
       return NextResponse.json({ error: "Warenkorb ist leer." }, { status: 400 });
     }
-    const productIds = guestItems.map((item) => item.productId);
+    const quantities = new Map<string, number>();
+    for (const item of guestItems) quantities.set(item.productId, (quantities.get(item.productId) || 0) + item.quantity);
+    if ([...quantities.values()].some((quantity) => quantity > 20)) {
+      return NextResponse.json({ error: "Maximal 20 Stück pro Produkt erlaubt." }, { status: 400 });
+    }
+    const productIds = [...quantities.keys()];
     const products = await db.product.findMany({
       where: { id: { in: productIds }, isHidden: false, deletedAt: null },
-      select: { id: true, title: true, priceCents: true, salePriceCents: true, stock: true },
+      select: { id: true, title: true, priceCents: true, salePriceCents: true },
     });
-    for (const item of guestItems) {
-      const product = products.find((p) => p.id === item.productId);
+    for (const [productId, quantity] of quantities) {
+      const product = products.find((p) => p.id === productId);
       if (!product) {
-        return NextResponse.json({ error: `Produkt nicht gefunden: ${item.productId}` }, { status: 400 });
-      }
-      if (product.stock < item.quantity) {
-        return NextResponse.json({ error: `Nicht genug auf Lager: ${product.title}` }, { status: 400 });
+        return NextResponse.json({ error: "Ein Produkt im Warenkorb ist nicht verfügbar." }, { status: 400 });
       }
       cartLines.push({
         productId: product.id,
-        quantity: item.quantity,
+        quantity,
         unitCents: product.salePriceCents ?? product.priceCents,
         title: product.title,
       });
@@ -168,7 +165,9 @@ export async function POST(request: Request) {
     if (!cart || availableItems.length === 0) {
       return NextResponse.json({ error: "Warenkorb ist leer." }, { status: 400 });
     }
-    cartDbId = cart.id;
+    if (availableItems.some((item) => item.quantity > 20)) {
+      return NextResponse.json({ error: "Maximal 20 Stück pro Produkt erlaubt." }, { status: 400 });
+    }
     cartLines = availableItems.map((item) => ({
       productId: item.productId,
       quantity: item.quantity,
@@ -177,9 +176,16 @@ export async function POST(request: Request) {
     }));
   }
 
+  if (cartLines.some((line) => line.quantity > 20)) {
+    return NextResponse.json({ error: "Maximal 20 Stück pro Produkt erlaubt." }, { status: 400 });
+  }
+
   const subtotalCents = cartLines.reduce((sum, line) => sum + line.unitCents * line.quantity, 0);
   const shippingCents = await getShippingCents();
   const totalCents = subtotalCents + shippingCents;
+  if (!Number.isSafeInteger(totalCents) || totalCents > 1_000_000_000) {
+    return NextResponse.json({ error: "Der Bestellbetrag ist zu hoch." }, { status: 400 });
+  }
 
   // For logged-in: validate savedPaymentMethodId
   if (!isGuest && parsed.data.savedPaymentMethodId) {
@@ -192,26 +198,14 @@ export async function POST(request: Request) {
     }
   }
 
-  // Guest checkout still needs a User row because Order.userId is a required
-  // foreign key. We create a placeholder "ghost" account instead of loosening
-  // the schema, so every order keeps a consistent owner for admin tooling.
-  let orderUserId = sessionUser?.id;
-  if (isGuest) {
-    const guestEmail = `guest.${Date.now()}.${Math.random().toString(36).slice(2, 8)}@alps3dp.internal`;
-    const ghostUser = await db.user.create({
-      data: {
-        email: guestEmail,
-        passwordHash: await hashPassword(createOpaqueToken()),
-        emailVerifiedAt: new Date(),
-        role: "CUSTOMER",
-      },
-    });
-    orderUserId = ghostUser.id;
-  }
+  const orderUserId = sessionUser?.id || null;
+  const guestAccessToken = isGuest ? createOpaqueToken() : null;
 
   const order = await db.order.create({
     data: {
-      userId: orderUserId!,
+      userId: orderUserId,
+      guestCartId: isGuest ? parsed.data.guestCartId : null,
+      guestAccessTokenHash: guestAccessToken ? hashOpaqueToken(guestAccessToken) : null,
       status: "PENDING",
       subtotalCents,
       shippingCents,
@@ -246,7 +240,7 @@ export async function POST(request: Request) {
     if (!stripe) {
       await db.order.update({ where: { id: order.id }, data: { status: "FAILED" } });
       return NextResponse.json(
-        { error: `Stripe ist nicht korrekt konfiguriert: ${getStripeConfigurationError()}` },
+        { error: "Die Zahlungsfunktion ist vorübergehend nicht verfügbar." },
         { status: 503 },
       );
     }
@@ -257,8 +251,8 @@ export async function POST(request: Request) {
       payment_method_types: paymentMethodTypes,
       customer_email: order.customerEmail,
       client_reference_id: order.id,
-      metadata: { orderId: order.id, userId: orderUserId! },
-      success_url: `${appUrl}/success?order=${order.id}`,
+      metadata: { orderId: order.id, ...(orderUserId ? { userId: orderUserId } : {}) },
+      success_url: `${appUrl}/success?order=${order.id}${guestAccessToken ? `&access=${guestAccessToken}` : ""}`,
       cancel_url: `${appUrl}/failed?order=${order.id}`,
       line_items: [
         ...order.items.map((item) => ({
@@ -277,25 +271,18 @@ export async function POST(request: Request) {
 
     await db.order.update({ where: { id: order.id }, data: { paymentReference: session.id } });
 
-    if (!isGuest && cartDbId) {
-      await db.cartItem.deleteMany({ where: { cartId: cartDbId } });
-    }
-
     return NextResponse.json({ checkoutUrl: session.url, orderId: order.id });
   } catch (error) {
-    console.error("[checkout:stripe]", error);
+    console.error("[checkout:stripe] Checkout creation failed", {
+      errorType: error instanceof Error ? error.name : "unknown",
+    });
     await db.order.updateMany({
       where: { id: order.id, status: "PENDING" },
       data: { status: "FAILED" },
     });
-    const stripeMessage = error instanceof Error ? error.message : "Unbekannter Stripe-Fehler";
     return NextResponse.json(
-      {
-        error: `Zahlung konnte nicht gestartet werden: ${stripeMessage}`,
-        code: "STRIPE_CHECKOUT_FAILED",
-      },
+      { error: "Zahlung konnte nicht gestartet werden. Bitte versuche es später erneut.", code: "STRIPE_CHECKOUT_FAILED" },
       { status: 502 },
     );
   }
 }
-

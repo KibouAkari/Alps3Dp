@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { getAppBaseUrl } from "@/lib/app-url";
-import { db, lockUserForUpdate } from "@/lib/db";
-import { sendVerifyEmail } from "@/lib/mail";
+import { db, lockEmailReservation, lockUserForUpdate } from "@/lib/db";
+import { sendEmailChangeNotice, sendVerifyEmail } from "@/lib/mail";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { createOpaqueToken, hashOpaqueToken, verifyPassword } from "@/lib/security";
-import { getSessionUserFromToken, AUTH_COOKIE_NAME } from "@/lib/session";
+import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 // Changing the email requires the current password and re-verification of
 // the new address before it becomes the account's email of record.
@@ -15,23 +16,15 @@ const updateEmailSchema = z.object({
   currentPassword: z.string().min(1),
 });
 
-function getCookieToken(request: Request) {
-  return request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(`${AUTH_COOKIE_NAME}=`))
-    ?.split("=")[1];
-}
 
 export async function PATCH(request: Request) {
-  const sessionUser = await getSessionUserFromToken(getCookieToken(request));
+  const sessionUser = await getSessionUserFromToken(getSessionTokenFromRequest(request));
   if (!sessionUser) {
     return NextResponse.json({ error: "Nicht eingeloggt." }, { status: 401 });
   }
 
   const ip = getClientIp(request);
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkRateLimit({
     namespace: "account-email",
     identifier: `${ip}:${sessionUser.id}`,
     limit: 5,
@@ -67,24 +60,27 @@ export async function PATCH(request: Request) {
 
   const verifyToken = createOpaqueToken();
 
-  const result = await db.$transaction(async (tx) => {
+  let result: "missing" | "invalid" | "same" | "taken" | "updated";
+  try {
+    result = await db.$transaction(async (tx) => {
     await lockUserForUpdate(tx, user.id);
+    await lockEmailReservation(tx, newEmail);
     const currentUser = await tx.user.findUnique({
       where: { id: user.id },
-      select: { id: true, email: true },
+      select: { id: true, email: true, passwordHash: true },
     });
     if (!currentUser) return "missing" as const;
+    if (currentUser.passwordHash !== user.passwordHash) return "invalid" as const;
     if (currentUser.email === newEmail) return "same" as const;
 
-    const taken = await tx.user.findUnique({ where: { email: newEmail }, select: { id: true } });
+    const taken = await tx.user.findFirst({ where: { OR: [{ email: newEmail }, { pendingEmail: newEmail }] }, select: { id: true } });
     if (taken) return "taken" as const;
 
     await tx.emailVerificationToken.deleteMany({ where: { userId: currentUser.id } });
     await tx.user.update({
       where: { id: currentUser.id },
       data: {
-        email: newEmail,
-        emailVerifiedAt: null,
+        pendingEmail: newEmail,
       },
     });
     await tx.emailVerificationToken.create({
@@ -95,9 +91,18 @@ export async function PATCH(request: Request) {
       },
     });
     return "updated" as const;
-  });
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ error: "E-Mail-Adresse ist bereits vergeben." }, { status: 409 });
+    }
+    throw error;
+  }
   if (result === "missing") {
     return NextResponse.json({ error: "Benutzer nicht gefunden." }, { status: 404 });
+  }
+  if (result === "invalid") {
+    return NextResponse.json({ error: "Aktuelles Passwort ist falsch." }, { status: 401 });
   }
   if (result === "same") {
     return NextResponse.json({ error: "Neue E-Mail ist identisch zur aktuellen." }, { status: 400 });
@@ -114,14 +119,20 @@ export async function PATCH(request: Request) {
   } catch {
     console.error("[account:email-change] Verification mail provider unavailable");
   }
+  try {
+    await sendEmailChangeNotice(user.email, newEmail);
+  } catch {
+    console.error("[account:email-change] Notice to existing address failed");
+  }
 
   return NextResponse.json({
     success: true,
     verificationEmailAccepted,
-    email: newEmail,
-    emailVerified: false,
+    email: user.email,
+    pendingEmail: newEmail,
+    emailVerified: Boolean(user.emailVerifiedAt),
     message: verificationEmailAccepted
-      ? "E-Mail aktualisiert. Bitte neue Adresse verifizieren."
-      : "E-Mail geändert, aber der Versand ist fehlgeschlagen. Bitte im Konto die Verifizierung erneut anfordern.",
+      ? "Bitte bestätige die neue Adresse. Bis dahin bleibt deine bisherige E-Mail aktiv."
+      : "Der Versand ist fehlgeschlagen. Deine bisherige E-Mail bleibt aktiv.",
   });
 }

@@ -14,6 +14,9 @@ Use this checklist before launching to production.
 
 - [ ] Migration plan is reviewed
 - [ ] Production migrations are executed intentionally
+- [ ] Existing databases without migration history are backed up, baselined at `20261129180000_init`, then updated with `prisma migrate deploy` (including the guest-checkout cart identifier migration)
+- [ ] The hardening migration is reviewed for username normalization, removal of legacy guest users and stock column, and optional guest order ownership
+- [ ] `RateLimitBucket` exists before deploying routes that call the database-backed limiter
 - [ ] Seeding is disabled for standard production builds
 - [ ] Backups are configured
 
@@ -30,7 +33,7 @@ Use this checklist before launching to production.
 
 - [ ] Mail provider is configured (SMTP or Resend)
 - [ ] Sender domain is verified
-- [ ] Welcome, email verification, password reset and login notices display info@alps3dp.ch (or configured MAIL_FROM_ACCOUNT) as From
+- [ ] Welcome, email verification and password reset display info@alps3dp.ch (or configured MAIL_FROM_ACCOUNT) as From
 - [ ] Contact enquiries and acknowledgments display info@alps3dp.ch (or configured MAIL_FROM_SUPPORT) as From
 - [ ] Customer and operator order emails display order@alps3dp.ch (or configured MAIL_FROM_ORDER) as From; test replies and SMTP send-as permission
 - [ ] Customer order email is delivered
@@ -54,12 +57,13 @@ Use this checklist before launching to production.
 - [ ] TLS/HTTPS enforced in production
 - [ ] Security headers are active
 - [ ] Rate limiting is enabled for sensitive routes
+- [ ] Rate limits use shared PostgreSQL buckets; on self-hosted deployments set `TRUSTED_PROXY=1` only when the reverse proxy overwrites `x-real-ip` or `x-forwarded-for`
 - [ ] Admin routes require authorization
 - [ ] Access logs and monitoring are enabled
 
 ## 6. Functional QA
 
-- [ ] Registration and email verification, verified-account login notification and password reset tested with controlled mailboxes
+- [ ] Registration and email verification, pending email change and password reset tested with controlled mailboxes
 - [ ] Unverified accounts can request a new verification email; links become invalid after use, replacement or email change
 - [ ] Password reset consumes a token once, invalidates earlier reset links and revokes all signed-in sessions
 - [ ] Contact-form owner and customer messages delivered
@@ -67,6 +71,11 @@ Use this checklist before launching to production.
 - [ ] Test payment completed end-to-end
 - [ ] Canceled/expired checkout flow tested
 - [ ] Admin product updates tested
+- [ ] Guest and account carts survive canceled payment and clear only after paid confirmation
+- [ ] Unverified account checkout is rejected; guest checkout remains available
+- [ ] New email remains pending until the confirmation button is explicitly pressed
+- [ ] Upload scope, image signature and file-size limits tested for avatar and admin product images
+- [ ] Test dashboard reset is disabled in production and cannot delete paid live orders
 
 ## 7. Operations
 

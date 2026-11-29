@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { mapProduct } from "@/lib/product-mapper";
 import { makeSlug } from "@/lib/security";
-import { getSessionUserFromToken, AUTH_COOKIE_NAME } from "@/lib/session";
+import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 // Public product listing (GET) plus admin-only product creation (POST).
 // includeHidden is only honored for authenticated admins, so hidden/draft
@@ -16,8 +16,7 @@ const productSchema = z.object({
   description: z.string().min(4).max(10000),
   category: z.string().trim().optional(),
   priceCents: z.number().int().positive(),
-  salePriceCents: z.number().int().nonnegative().optional().nullable(),
-  stock: z.number().int().nonnegative(),
+  salePriceCents: z.number().int().positive().optional().nullable(),
   images: z
     .array(
       z
@@ -29,22 +28,18 @@ const productSchema = z.object({
     )
     .min(1),
   isHidden: z.boolean().optional(),
+}).superRefine((data, context) => {
+  if (data.salePriceCents != null && data.salePriceCents >= data.priceCents) {
+    context.addIssue({ code: "custom", path: ["salePriceCents"], message: "Der Aktionspreis muss unter dem Normalpreis liegen." });
+  }
 });
 
-function getCookieToken(request: Request) {
-  return request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(`${AUTH_COOKIE_NAME}=`))
-    ?.split("=")[1];
-}
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const requestedIncludeHidden = url.searchParams.get("includeHidden") === "1";
   const requestingUser = requestedIncludeHidden
-    ? await getSessionUserFromToken(getCookieToken(request))
+    ? await getSessionUserFromToken(getSessionTokenFromRequest(request))
     : null;
   const includeHidden = requestedIncludeHidden && requestingUser?.role === "ADMIN";
 
@@ -59,7 +54,7 @@ export async function GET(request: Request) {
     });
 
     return NextResponse.json(
-      { products: products.map(mapProduct), categories: [] },
+      { products: products.map(mapProduct).map(stripPrivateProductFields), categories: [] },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   }
@@ -76,7 +71,10 @@ export async function GET(request: Request) {
   });
 
   return NextResponse.json(
-    { products: products.map(mapProduct), categories },
+    { products: products.map(mapProduct).map((product) => {
+      if (includeHidden) return product;
+      return stripPrivateProductFields(product);
+    }), categories },
     {
       headers: {
         "Cache-Control": includeHidden
@@ -87,8 +85,15 @@ export async function GET(request: Request) {
   );
 }
 
+function stripPrivateProductFields<T extends { clicks: number; isHidden?: boolean }>(product: T) {
+  const { clicks, isHidden, ...publicProduct } = product;
+  void clicks;
+  void isHidden;
+  return publicProduct;
+}
+
 export async function POST(request: Request) {
-  const user = await getSessionUserFromToken(getCookieToken(request));
+  const user = await getSessionUserFromToken(getSessionTokenFromRequest(request));
   if (!user || user.role !== "ADMIN") {
     return NextResponse.json({ error: "Nicht autorisiert." }, { status: 401 });
   }
@@ -123,7 +128,6 @@ export async function POST(request: Request) {
       categoryId,
       priceCents: data.priceCents,
       salePriceCents: data.salePriceCents ?? null,
-      stock: data.stock,
       isHidden: data.isHidden ?? false,
       images: {
         create: data.images.map((url, index) => ({ url, sortOrder: index })),

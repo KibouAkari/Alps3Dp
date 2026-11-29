@@ -2,18 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { getSessionUserFromToken, AUTH_COOKIE_NAME } from "@/lib/session";
+import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 // Update/delete a single saved address; every handler re-checks ownership
 // (address.userId === current user) before mutating anything.
-function getCookieToken(request: Request) {
-  return request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(`${AUTH_COOKIE_NAME}=`))
-    ?.split("=")[1];
-}
 
 const updateAddressSchema = z.object({
   salutation: z.enum(["Herr", "Frau"]).optional(),
@@ -31,7 +23,7 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ addressId: string }> }
 ) {
-  const user = await getSessionUserFromToken(getCookieToken(request));
+  const user = await getSessionUserFromToken(getSessionTokenFromRequest(request));
 
   if (!user) {
     return NextResponse.json({ error: "Nicht authentifiziert." }, { status: 401 });
@@ -75,7 +67,7 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ addressId: string }> }
 ) {
-  const user = await getSessionUserFromToken(getCookieToken(request));
+  const user = await getSessionUserFromToken(getSessionTokenFromRequest(request));
 
   if (!user) {
     return NextResponse.json({ error: "Nicht authentifiziert." }, { status: 401 });

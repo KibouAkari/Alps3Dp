@@ -15,7 +15,7 @@ const forgotSchema = z.object({
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
-  const ipRateLimit = checkRateLimit({
+  const ipRateLimit = await checkRateLimit({
     namespace: "auth-forgot-ip",
     identifier: ip,
     limit: 8,
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
   }
 
   const email = parsed.data.email.trim().toLowerCase();
-  const emailRateLimit = checkRateLimit({
+  const emailRateLimit = await checkRateLimit({
     namespace: "auth-forgot-email",
     identifier: `${ip}:${email}`,
     limit: 3,

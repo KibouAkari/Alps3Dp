@@ -1,12 +1,12 @@
 import { db } from "@/lib/db";
+import { removeOrderedItemsFromCart } from "@/lib/cart-cleanup";
 import { sendOrderEmailsForOrder } from "@/lib/mail";
 import { getStripe } from "@/lib/payments";
-import { getSessionUser } from "@/lib/session";
 
 // Reconcile recent local orders against Stripe when webhook delivery was missed.
-export async function reconcileRecentStripeOrders() {
-  const user = await getSessionUser();
-  if (!user || user.role !== "ADMIN") return 0;
+export async function reconcileRecentStripeOrders(adminId: string) {
+  const admin = await db.user.findUnique({ where: { id: adminId }, select: { role: true } });
+  if (admin?.role !== "ADMIN") return 0;
 
   const stripe = getStripe();
   if (!stripe) return 0;
@@ -35,16 +35,19 @@ export async function reconcileRecentStripeOrders() {
       }
 
       if (checkout.payment_status === "paid" && checkout.status === "complete") {
-        const updated = await db.order.updateMany({
-          where: { id: order.id, status: { in: ["PENDING", "FAILED"] } },
-          data: { status: "PAID", paidAt: new Date(), paymentReference: checkout.id },
+        const updated = await db.$transaction(async (tx) => {
+          const result = await tx.order.updateMany({
+            where: { id: order.id, status: { in: ["PENDING", "FAILED"] } },
+            data: { status: "PAID", paidAt: new Date(), paymentReference: checkout.id },
+          });
+          if (result.count && order.userId) {
+            await removeOrderedItemsFromCart(tx, order.userId, order.items);
+          }
+          return result;
         });
         if (updated.count === 0) continue;
 
         reconciled += 1;
-        const cart = await db.cart.findUnique({ where: { userId: order.userId }, select: { id: true } });
-        if (cart) await db.cartItem.deleteMany({ where: { cartId: cart.id } });
-
         try {
           await sendOrderEmailsForOrder(order);
         } catch (error) {

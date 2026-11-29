@@ -5,7 +5,6 @@ import { db } from "@/lib/db";
 
 import { AdminGuard } from "@/components/admin-guard";
 import { ArrowLeftIcon } from "@/components/icons";
-import { reconcileRecentStripeOrders } from "@/lib/reconcile-stripe-orders";
 import { getSessionUser } from "@/lib/session";
 
 // Revenue and product-performance summary computed on the fly from paid
@@ -16,7 +15,6 @@ export default async function AdminAnalyticsPage() {
   const user = await getSessionUser();
   if (!user || user.role !== "ADMIN") return <AdminGuard>{null}</AdminGuard>;
 
-  await reconcileRecentStripeOrders();
   const paidOrdersRaw = await db.order.findMany({
     where: { status: { in: ["PAID", "SHIPPED"] }, paymentProvider: "stripe", paidAt: { not: null } },
     include: { items: { include: { product: true } } },

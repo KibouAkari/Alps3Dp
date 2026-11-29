@@ -3,30 +3,34 @@
 import Link from "next/link";
 import { useEffect } from "react";
 
-import { clearGuestCart } from "@/lib/guest-cart";
+import { consumeGuestCartOrder, type GuestCartItem } from "@/lib/guest-cart";
 
 type PaymentResultProps = {
-  variant: "success" | "failed";
+  variant: "success" | "failed" | "pending";
+  orderId?: string;
+  guestCartId?: string;
+  orderedItems?: GuestCartItem[];
 };
 
-export function PaymentResult({ variant }: PaymentResultProps) {
+export function PaymentResult({ variant, orderId, guestCartId, orderedItems = [] }: PaymentResultProps) {
   const isSuccess = variant === "success";
 
   useEffect(() => {
-    if (isSuccess) {
-      clearGuestCart();
+    if (isSuccess && orderId && guestCartId) {
+      consumeGuestCartOrder(orderId, guestCartId, orderedItems);
       return;
     }
+    if (variant !== "failed") return;
 
-    const orderId = new URLSearchParams(window.location.search).get("order");
-    if (!orderId) return;
+    const cancelOrderId = new URLSearchParams(window.location.search).get("order");
+    if (!cancelOrderId) return;
 
     void fetch("/api/checkout/cancel", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId }),
+      body: JSON.stringify({ orderId: cancelOrderId }),
     }).catch(() => undefined);
-  }, [isSuccess]);
+  }, [guestCartId, isSuccess, orderId, orderedItems, variant]);
 
   return (
     <main className="mx-auto flex min-h-[calc(100vh-12rem)] max-w-3xl items-center justify-center py-10">
@@ -38,11 +42,13 @@ export function PaymentResult({ variant }: PaymentResultProps) {
           Alps3Dp Bestellung
         </p>
         <h1 className="payment-result-title mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
-          {isSuccess ? "Zahlung erfolgreich" : "Zahlung nicht abgeschlossen"}
+          {isSuccess ? "Zahlung erfolgreich" : variant === "pending" ? "Zahlung wird bestätigt" : "Zahlung nicht abgeschlossen"}
         </h1>
         <p className="mx-auto mt-4 max-w-lg text-base leading-7 text-slate-600">
           {isSuccess
             ? "Danke für deine Bestellung. Wir haben die Zahlung erhalten und senden dir die Bestätigung per E-Mail."
+            : variant === "pending"
+              ? "Deine Zahlung ist noch in Bearbeitung. Bitte aktualisiere die Seite in Kürze oder prüfe deine E-Mail."
             : "Die Zahlung wurde abgebrochen oder konnte nicht abgeschlossen werden. Deine Bestellung ist noch nicht bezahlt."}
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-3">

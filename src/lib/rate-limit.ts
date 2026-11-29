@@ -1,10 +1,7 @@
-// In-memory fixed-window rate limiter. Good enough for a single Node.js
-// instance; note that counters are not shared across serverless instances or
-// deployments, so this complements (rather than replaces) provider-level throttling.
-type RateLimitBucket = {
-  count: number;
-  resetAt: number;
-};
+import { createHash } from "node:crypto";
+import { isIP } from "node:net";
+
+import { db } from "@/lib/db";
 
 type RateLimitResult = {
   limited: boolean;
@@ -12,61 +9,53 @@ type RateLimitResult = {
   retryAfterSeconds: number;
 };
 
-const store = new Map<string, RateLimitBucket>();
-
-function cleanupExpired(now: number) {
-  for (const [key, value] of store.entries()) {
-    if (value.resetAt <= now) {
-      store.delete(key);
+export function getClientIp(request: Request) {
+  // Only trust proxy headers when the hosting platform guarantees they are
+  // overwritten by the trusted edge.
+  if (process.env.VERCEL === "1" || process.env.TRUSTED_PROXY === "1") {
+    const candidates = [
+      request.headers.get("x-real-ip"),
+      ...(process.env.VERCEL === "1" ? [] : (request.headers.get("x-forwarded-for") || "").split(",")),
+    ];
+    for (const candidate of candidates) {
+      const ip = candidate?.trim();
+      if (ip && isIP(ip)) return ip;
     }
   }
-}
-
-export function getClientIp(request: Request) {
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    return forwardedFor.split(",")[0]?.trim() || "unknown";
-  }
-
-  const realIp = request.headers.get("x-real-ip");
-  if (realIp) {
-    return realIp.trim();
-  }
-
   return "unknown";
 }
 
-export function checkRateLimit(options: {
+export async function checkRateLimit(options: {
   namespace: string;
   identifier: string;
   limit: number;
   windowMs: number;
-}): RateLimitResult {
-  const now = Date.now();
-  cleanupExpired(now);
+}): Promise<RateLimitResult> {
+  const key = createHash("sha256").update(`${options.namespace}:${options.identifier}`).digest("hex");
+  const rows = await db.$queryRaw<Array<{ count: number; resetAt: Date }>>`
+    INSERT INTO "RateLimitBucket" ("key", "count", "resetAt")
+    VALUES (${key}, 1, NOW() + (${options.windowMs} * INTERVAL '1 millisecond'))
+    ON CONFLICT ("key") DO UPDATE SET
+      "count" = CASE
+        WHEN "RateLimitBucket"."resetAt" <= NOW() THEN 1
+        ELSE "RateLimitBucket"."count" + 1
+      END,
+      "resetAt" = CASE
+        WHEN "RateLimitBucket"."resetAt" <= NOW() THEN EXCLUDED."resetAt"
+        ELSE "RateLimitBucket"."resetAt"
+      END
+    RETURNING "count", "resetAt"
+  `;
 
-  const key = `${options.namespace}:${options.identifier}`;
-  const existing = store.get(key);
-
-  if (!existing || existing.resetAt <= now) {
-    const resetAt = now + options.windowMs;
-    store.set(key, { count: 1, resetAt });
-    return {
-      limited: false,
-      remaining: Math.max(0, options.limit - 1),
-      retryAfterSeconds: Math.ceil(options.windowMs / 1000),
-    };
+  if (Math.random() < 0.005) {
+    void db.$executeRaw`DELETE FROM "RateLimitBucket" WHERE "resetAt" < NOW() - INTERVAL '1 day'`.catch(() => undefined);
   }
 
-  existing.count += 1;
-  store.set(key, existing);
-
-  const retryAfterSeconds = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
-  const remaining = Math.max(0, options.limit - existing.count);
-
+  const bucket = rows[0];
+  const retryAfterSeconds = Math.max(1, Math.ceil((bucket.resetAt.getTime() - Date.now()) / 1000));
   return {
-    limited: existing.count > options.limit,
-    remaining,
+    limited: bucket.count > options.limit,
+    remaining: Math.max(0, options.limit - bucket.count),
     retryAfterSeconds,
   };
 }

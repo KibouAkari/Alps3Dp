@@ -59,6 +59,7 @@ export function AdminOpsTools() {
   const [loadingStripe, setLoadingStripe] = useState(false);
   const [isRunningMailTest, setIsRunningMailTest] = useState(false);
   const [isRunningStripeTest, setIsRunningStripeTest] = useState(false);
+  const [isReconcilingOrders, setIsReconcilingOrders] = useState(false);
 
   const runTestOrder = async () => {
     setStatus(null);
@@ -109,6 +110,25 @@ export function AdminOpsTools() {
       (data.message as string | undefined) ||
         "Stripe-Testsession erstellt. Schliesse die Zahlung im neuen Tab ab, um den Webhook zu prüfen.",
     );
+  };
+
+  const reconcileOrders = async () => {
+    setStatus(null);
+    setError(null);
+    setIsReconcilingOrders(true);
+    const response = await fetch("/api/admin/ops", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ action: "reconcile-stripe-orders" }),
+    });
+    const data = await parseJsonSafely(response);
+    setIsReconcilingOrders(false);
+    if (!response.ok) {
+      setError((data.error as string | undefined) || "Zahlungen konnten nicht abgeglichen werden.");
+      return;
+    }
+    setStatus(`${data.reconciled || 0} Bestellungen mit Stripe abgeglichen.`);
   };
 
   const resetDashboardData = async () => {
@@ -196,6 +216,14 @@ export function AdminOpsTools() {
               className="press rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isRunningStripeTest ? "Wird gestartet…" : "Echte Stripe-Testzahlung starten"}
+            </button>
+            <button
+              type="button"
+              onClick={reconcileOrders}
+              disabled={isReconcilingOrders}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isReconcilingOrders ? "Wird abgeglichen…" : "Offene Stripe-Zahlungen abgleichen"}
             </button>
             <button
               type="button"

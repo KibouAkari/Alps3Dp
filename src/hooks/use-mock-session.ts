@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { parseJsonSafely } from "@/lib/fetch-json";
+import { mergeGuestCartIntoAccount } from "@/lib/guest-cart";
 import {
   AUTH_EVENT,
   DEFAULT_AVATAR,
@@ -120,6 +121,7 @@ export function useMockSession() {
       role: (data.user as Record<string, unknown>).role as UserRole,
     };
 
+    await mergeGuestCartIntoAccount();
     window.dispatchEvent(new Event(AUTH_EVENT));
     setUser(nextUser);
     return nextUser;
@@ -158,6 +160,7 @@ export function useMockSession() {
       role: registeredUser.role as UserRole,
     };
 
+    await mergeGuestCartIntoAccount();
     window.dispatchEvent(new Event(AUTH_EVENT));
     setUser(nextUser);
     return { ...nextUser, verificationEmailAccepted: data.verificationEmailAccepted === true };

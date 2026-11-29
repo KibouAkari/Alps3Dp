@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { db, lockUserForUpdate } from "@/lib/db";
 import { hashOpaqueToken } from "@/lib/security";
@@ -8,9 +9,17 @@ import { hashOpaqueToken } from "@/lib/security";
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const token = url.searchParams.get("token");
+  if (!token) return NextResponse.redirect(new URL("/auth/login?verified=missing", url.origin));
+  return NextResponse.redirect(new URL(`/auth/verify-email?token=${encodeURIComponent(token)}`, url.origin));
+}
+
+export async function POST(request: Request) {
+  const body = await request.json().catch(() => null);
+  const parsed = z.object({ token: z.string().min(20).max(256) }).safeParse(body);
+  const token = parsed.success ? parsed.data.token : null;
 
   if (!token) {
-    return NextResponse.redirect(`${url.origin}/auth/login?verified=missing`);
+    return NextResponse.json({ error: "Ungültiger Bestätigungslink." }, { status: 400 });
   }
 
   const tokenHash = hashOpaqueToken(token);
@@ -35,19 +44,33 @@ export async function GET(request: Request) {
     });
     if (!currentRecord) return false;
 
+    const account = await tx.user.findUnique({ where: { id: currentRecord.userId }, select: { email: true, pendingEmail: true } });
+    if (!account) return false;
+    if (account.pendingEmail) {
+      const conflict = await tx.user.findFirst({
+        where: { id: { not: currentRecord.userId }, OR: [{ email: account.pendingEmail }, { pendingEmail: account.pendingEmail }] },
+        select: { id: true },
+      });
+      if (conflict) return false;
+    }
+
     await tx.user.update({
       where: { id: currentRecord.userId },
-      data: { emailVerifiedAt: new Date() },
+      data: account.pendingEmail
+        ? { email: account.pendingEmail, pendingEmail: null, emailVerifiedAt: new Date() }
+        : { emailVerifiedAt: new Date() },
     });
     await tx.emailVerificationToken.update({
       where: { id: currentRecord.id },
       data: { usedAt: new Date() },
     });
+    if (account.pendingEmail) {
+      await tx.passwordResetToken.deleteMany({
+        where: { userId: currentRecord.userId, usedAt: null },
+      });
+    }
     return true;
   });
-  if (!verified) {
-    return NextResponse.redirect(`${url.origin}/auth/login?verified=invalid`);
-  }
-
-  return NextResponse.redirect(`${url.origin}/auth/login?verified=ok`);
+  if (!verified) return NextResponse.json({ error: "Der Link ist ungültig, abgelaufen oder bereits verwendet." }, { status: 400 });
+  return NextResponse.json({ success: true });
 }

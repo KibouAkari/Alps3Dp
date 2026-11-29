@@ -3,11 +3,13 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { getStripe } from "@/lib/payments";
+import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 const cancelSchema = z.object({ orderId: z.string().min(1) });
 
 // Expire the specific open Checkout Session after Stripe returns to cancel_url.
 export async function POST(request: Request) {
+  const user = await getSessionUserFromToken(getSessionTokenFromRequest(request));
   const body = await request.json().catch(() => null);
   const parsed = cancelSchema.safeParse(body);
   if (!parsed.success) {
@@ -16,9 +18,9 @@ export async function POST(request: Request) {
 
   const order = await db.order.findUnique({
     where: { id: parsed.data.orderId },
-    select: { id: true, status: true, paymentProvider: true, paymentReference: true },
+    select: { id: true, userId: true, status: true, paymentProvider: true, paymentReference: true },
   });
-  if (!order || order.status !== "PENDING" || !["stripe", "stripe-test"].includes(order.paymentProvider) || !order.paymentReference) {
+  if (!order || !user || order.userId !== user.id || order.status !== "PENDING" || !["stripe", "stripe-test"].includes(order.paymentProvider) || !order.paymentReference) {
     return NextResponse.json({ received: true });
   }
 

@@ -9,7 +9,6 @@ export type ProductWithRelations = {
   description: string;
   priceCents: number;
   salePriceCents: number | null;
-  stock: number;
   isHidden: boolean;
   clicks: number;
   images: Array<{ url: string; sortOrder: number }>;
@@ -26,7 +25,6 @@ export function mapProduct(product: ProductWithRelations): Product {
     salePriceCents: product.salePriceCents ?? undefined,
     category: product.category?.name || "Unkategorisiert",
     images: product.images.sort((a: { sortOrder: number }, b: { sortOrder: number }) => a.sortOrder - b.sortOrder).map((entry: { url: string }) => entry.url),
-    stock: product.stock,
     clicks: product.clicks,
     sold: 0,
     isHidden: product.isHidden,

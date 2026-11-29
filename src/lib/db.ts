@@ -39,6 +39,10 @@ export async function lockUserForUpdate(tx: Prisma.TransactionClient, userId: st
   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
 }
 
+export async function lockEmailReservation(tx: Prisma.TransactionClient, email: string) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${email}))`;
+}
+
 if (process.env.NODE_ENV !== "production") {
   global.prisma = db;
 }

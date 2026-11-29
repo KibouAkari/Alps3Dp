@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased · Checkout, privacy and security hardening (29 November 2026)
+
+- Treat the catalog as made to order: remove stock tracking from the storefront, product editor and database schema. Aggregate guest cart quantities, cap each product at 20 units, and validate checkout totals.
+- Keep customer carts intact until payment confirmation. The Stripe webhook removes only ordered product lines from the account cart, and the guest cart is cleared only after the success page reads a paid order. Success pages now reflect the actual order state.
+- Remove guest placeholder accounts by allowing guest orders to have a null user reference. Include a data migration that detaches historical orders from old placeholder accounts and deletes those unused accounts.
+- Secure product prices, visibility, cart mutations, upload scopes and public product responses. Upload file extensions now come from detected image bytes; upload failures return sanitized messages. Contact acknowledgments no longer repeat user-submitted text.
+- Require order ownership before cancelling a Checkout Session. Preserve the current account email until a requested new address is verified, notify the old address, and make verification links require an explicit confirmation POST so scanners cannot consume them.
+- Add database-backed shared rate limits, equalize the missing-account login path, remove repetitive per-login security emails, set logout cookie flags, and handle registration uniqueness races as 409 responses.
+- Prevent production dashboard resets and restrict test resets to test orders. Stop making serial Stripe API calls during ordinary admin page views. Admin product counts now exclude archived products.
+- Require an explicit strong `ADMIN_PASSWORD` to create the seeded admin and only change an existing admin password when that variable is set. Add migration baseline and security update migrations; declare `dotenv` directly and remove the unused Prisma config import.
+- Upgrade Next.js to 16.4.6 and Nodemailer to 10.6.1, remove the unused Vercel CLI dependency, and update linting for Next.js 16.
+- Validation performed with TypeScript, ESLint, mail-flow tests and a production build. Production database migration and live Stripe/mail behavior still require a backed-up deployment environment.
+
 ## Unreleased · Separate account, support and order mail senders (25 November 2026)
 
 - Split transactional `From` addresses by purpose: account/welcome/security notifications use `MAIL_FROM_ACCOUNT` (info@ default), contact enquiries and acknowledgements use `MAIL_FROM_SUPPORT` (info@ default), and paid-order/customer and operator notifications use `MAIL_FROM_ORDER` (order@ default). The legacy `MAIL_FROM` is an order-only fallback.
@@ -23,7 +36,7 @@ This file records notable product, infrastructure, security and operational chan
 - Added authenticated, rate-limited resend of an unreceived account-verification email, accessible in the account security page while the email remains unverified.
 - Revoked old account-verification links on email address change to prevent an old inbox from verifying a newly configured address.
 - Invalidated prior password-reset links when a new one is issued, atomically consumed a reset token to prevent concurrent reuse, and revoked all active sessions on a successful password change.
-- Removed an unreliable session-count check that could send duplicate welcome emails on a later login. Registration remains the source of welcome + verification; later logins get the security notice.
+- Removed an unreliable session-count check that could send duplicate welcome emails on a later login. Registration remains the source of welcome + verification. The November 29 security hardening later removed routine login emails entirely to reduce unnecessary mail and login latency.
 - Made order customer and operator notifications independent: a customer delivery failure no longer skips attempting the operator notification.
 - Added safe simulated transport tests and route-level integration checks for registration, verification, reset, contact and signed Stripe webhook paths. No real recipient or live payment was used.
 - Fixed double HTML escaping of display names in welcome and support messages.

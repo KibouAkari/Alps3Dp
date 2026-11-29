@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { db } from "@/lib/db";
+import { db, lockUserForUpdate } from "@/lib/db";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { hashPassword, hashOpaqueToken } from "@/lib/security";
 
@@ -15,7 +15,7 @@ const resetSchema = z.object({
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkRateLimit({
     namespace: "auth-reset-ip",
     identifier: ip,
     limit: 8,
@@ -54,10 +54,24 @@ export async function POST(request: Request) {
   const passwordHash = await hashPassword(parsed.data.password);
   try {
     await db.$transaction(async (tx) => {
+      await lockUserForUpdate(tx, tokenRecord.userId);
+      const currentToken = await tx.passwordResetToken.findFirst({
+        where: {
+          id: tokenRecord.id,
+          userId: tokenRecord.userId,
+          usedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        select: { id: true },
+      });
+      if (!currentToken) {
+        throw new Error("Reset token already consumed");
+      }
+
       // Atomically claim the token before changing anything. Concurrent
       // reset requests cannot both consume the same one-time token.
       const consumed = await tx.passwordResetToken.updateMany({
-        where: { id: tokenRecord.id, usedAt: null, expiresAt: { gt: new Date() } },
+        where: { id: currentToken.id, userId: tokenRecord.userId, usedAt: null, expiresAt: { gt: new Date() } },
         data: { usedAt: new Date() },
       });
       if (consumed.count !== 1) {
@@ -65,11 +79,12 @@ export async function POST(request: Request) {
       }
       await tx.user.update({
         where: { id: tokenRecord.userId },
-        data: { passwordHash },
+        data: { passwordHash, pendingEmail: null },
       });
       await tx.passwordResetToken.deleteMany({
         where: { userId: tokenRecord.userId, usedAt: null },
       });
+      await tx.emailVerificationToken.deleteMany({ where: { userId: tokenRecord.userId } });
       // Revoke every existing session after the password is changed.
       await tx.userSession.deleteMany({ where: { userId: tokenRecord.userId } });
     });

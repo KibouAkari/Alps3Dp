@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { SafeImage } from "@/components/safe-image";
 import { formatChf } from "@/lib/data";
 import { parseJsonSafely } from "@/lib/fetch-json";
-import { getGuestCart, GUEST_CART_STORAGE_KEY, type GuestCartItem } from "@/lib/guest-cart";
+import { getGuestCart, saveGuestCart, type GuestCartItem } from "@/lib/guest-cart";
 
 type CartRow = {
   productId: string;
@@ -82,8 +82,7 @@ export default function CartPage() {
     const updated = items
       .map((item) => (item.productId === productId ? { ...item, quantity: newQty } : item))
       .filter((item) => item.quantity > 0);
-    localStorage.setItem(GUEST_CART_STORAGE_KEY, JSON.stringify(updated));
-    window.dispatchEvent(new Event("cart:updated"));
+    saveGuestCart(updated, newQty < (items.find((item) => item.productId === productId)?.quantity || 0));
     setRows((prev) =>
       prev
         .map((row) => (row.productId === productId ? { ...row, quantity: newQty } : row))
@@ -93,8 +92,7 @@ export default function CartPage() {
 
   const removeGuestItem = (productId: string) => {
     const items = getGuestCart().filter((item) => item.productId !== productId);
-    localStorage.setItem(GUEST_CART_STORAGE_KEY, JSON.stringify(items));
-    window.dispatchEvent(new Event("cart:updated"));
+    saveGuestCart(items, true);
     setRows((prev) => prev.filter((row) => row.productId !== productId));
   };
 

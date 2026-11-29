@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { db } from "@/lib/db";
+import { db, lockEmailReservation } from "@/lib/db";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { sendWelcomeVerifyEmail } from "@/lib/mail";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { hashPassword, createOpaqueToken, hashOpaqueToken } from "@/lib/security";
 import { createSessionForUser, AUTH_COOKIE_NAME } from "@/lib/session";
+import { Prisma } from "@prisma/client";
 
 // Creates the account, sends the verification email, and signs the user in
 // immediately so they can browse right away — email verification is only
@@ -22,7 +23,7 @@ const registerSchema = z.object({
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkRateLimit({
     namespace: "auth-register-ip",
     identifier: ip,
     limit: 6,
@@ -55,7 +56,10 @@ export async function POST(request: Request) {
 
   const email = parsed.data.email.trim().toLowerCase();
   const username = parsed.data.username?.trim().toLowerCase() || null;
-  const existing = await db.user.findUnique({ where: { email } });
+  const existing = await db.user.findFirst({
+    where: { OR: [{ email }, { pendingEmail: email }] },
+    select: { id: true },
+  });
   if (existing) {
     return NextResponse.json({ error: "E-Mail ist bereits registriert." }, { status: 409 });
   }
@@ -67,16 +71,37 @@ export async function POST(request: Request) {
     }
   }
 
-  const user = await db.user.create({
-    data: {
-      firstName: parsed.data.firstName?.trim() || null,
-      lastName: parsed.data.lastName?.trim() || null,
-      salutation: parsed.data.salutation || null,
-      username,
-      email,
-      passwordHash: await hashPassword(parsed.data.password),
-    },
-  });
+  let user;
+  try {
+    const passwordHash = await hashPassword(parsed.data.password);
+    user = await db.$transaction(async (tx) => {
+      await lockEmailReservation(tx, email);
+      const reserved = await tx.user.findFirst({
+        where: { OR: [{ email }, { pendingEmail: email }] },
+        select: { id: true },
+      });
+      if (reserved) return null;
+      return tx.user.create({
+        data: {
+          firstName: parsed.data.firstName?.trim() || null,
+          lastName: parsed.data.lastName?.trim() || null,
+          salutation: parsed.data.salutation || null,
+          username,
+          email,
+          passwordHash,
+        },
+      });
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const target = String(error.meta?.target || "");
+      return NextResponse.json({ error: target.toLowerCase().includes("username") ? "Username ist bereits vergeben." : "E-Mail ist bereits registriert." }, { status: 409 });
+    }
+    throw error;
+  }
+  if (!user) {
+    return NextResponse.json({ error: "E-Mail ist bereits registriert." }, { status: 409 });
+  }
 
   const verifyToken = createOpaqueToken();
   await db.emailVerificationToken.create({
