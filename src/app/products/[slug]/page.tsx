@@ -9,7 +9,7 @@ import { formatChf, getDisplayPriceCents } from "@/lib/data";
 import { db } from "@/lib/db";
 import { mapProduct } from "@/lib/product-mapper";
 
-export const revalidate = 120;
+export const dynamic = "force-dynamic";
 
 type RecommendationRow = {
   id: string;
@@ -41,7 +41,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
     },
   });
 
-  const product = dbProduct && !dbProduct.deletedAt ? mapProduct(dbProduct) : null;
+  const product = dbProduct && !dbProduct.deletedAt && !dbProduct.isHidden ? mapProduct(dbProduct) : null;
 
   if (product) {
     // Fire-and-forget click tracking for the Monitoring & Analytics page —
@@ -116,7 +116,6 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
               {hasSale && <p className="text-sm text-slate-400 line-through">{formatChf(product.priceCents)}</p>}
               {hasSale && <span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-medium text-rose-700">Aktion</span>}
             </div>
-            <p className="text-sm text-slate-500">Lager: {product.stock} Stk.</p>
           </div>
           <div className="grid gap-3 pt-4 sm:grid-cols-2">
             <BuyNowButton productId={product.id} />

@@ -2,26 +2,18 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { getSessionUserFromToken, AUTH_COOKIE_NAME } from "@/lib/session";
+import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 // Adds a single product to the signed-in user's cart, creating the cart row
 // on first use and merging quantities if the product is already present.
 const addItemSchema = z.object({
   productId: z.string().min(1),
-  quantity: z.number().int().positive().default(1),
+  quantity: z.number().int().positive().max(20).default(1),
 });
 
-function getCookieToken(request: Request) {
-  return request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(`${AUTH_COOKIE_NAME}=`))
-    ?.split("=")[1];
-}
 
 export async function POST(request: Request) {
-  const user = await getSessionUserFromToken(getCookieToken(request));
+  const user = await getSessionUserFromToken(getSessionTokenFromRequest(request));
   if (!user) {
     return NextResponse.json({ error: "Bitte zuerst einloggen." }, { status: 401 });
   }
@@ -39,16 +31,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Produkt nicht gefunden." }, { status: 404 });
   }
 
-  const existing = await db.cartItem.findUnique({
-    where: { cartId_productId: { cartId: cart.id, productId: parsed.data.productId } },
-  });
-
-  if (existing) {
-    await db.cartItem.update({
-      where: { id: existing.id },
-      data: { quantity: existing.quantity + parsed.data.quantity },
-    });
-  } else {
+  try {
     await db.cartItem.create({
       data: {
         cartId: cart.id,
@@ -56,6 +39,14 @@ export async function POST(request: Request) {
         quantity: parsed.data.quantity,
       },
     });
+  } catch {
+    const existing = await db.cartItem.findUnique({
+      where: { cartId_productId: { cartId: cart.id, productId: parsed.data.productId } },
+    });
+    if (!existing || existing.quantity + parsed.data.quantity > 20) {
+      return NextResponse.json({ error: "Maximal 20 Stück pro Produkt erlaubt." }, { status: 400 });
+    }
+    await db.cartItem.update({ where: { id: existing.id }, data: { quantity: existing.quantity + parsed.data.quantity } });
   }
 
   return NextResponse.json({ success: true });

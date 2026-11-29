@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 
 import { storeProductImage } from "@/lib/image-storage";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 export const runtime = "nodejs";
 
-// Verifies the actual file bytes (magic numbers) rather than trusting the
-// client-supplied MIME type, which is easy to spoof.
-function isAllowedImageBuffer(buffer: Buffer) {
+// Detect content from its bytes. Never use the submitted filename or MIME type
+// to decide how public storage serves a file.
+function detectImageType(buffer: Buffer): { extension: string; contentType: string } | null {
   if (buffer.length < 12) {
-    return false;
+    return null;
   }
 
   const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
@@ -39,7 +40,11 @@ function isAllowedImageBuffer(buffer: Buffer) {
     (buffer[4] === 0x37 || buffer[4] === 0x39) &&
     buffer[5] === 0x61;
 
-  return isJpeg || isPng || isWebp || isGif;
+  if (isJpeg) return { extension: ".jpg", contentType: "image/jpeg" };
+  if (isPng) return { extension: ".png", contentType: "image/png" };
+  if (isWebp) return { extension: ".webp", contentType: "image/webp" };
+  if (isGif) return { extension: ".gif", contentType: "image/gif" };
+  return null;
 }
 
 export async function POST(request: Request) {
@@ -50,6 +55,9 @@ export async function POST(request: Request) {
 
   const formData = await request.formData();
   const scope = String(formData.get("scope") || "product");
+  if (scope !== "product" && scope !== "avatar") {
+    return NextResponse.json({ error: "Ungültiger Upload-Typ." }, { status: 400 });
+  }
   const files = formData.getAll("files").filter((entry): entry is File => entry instanceof File);
 
   if (files.length === 0) {
@@ -68,6 +76,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Maximal 12 Bilder pro Upload." }, { status: 400 });
   }
 
+  const uploadLimit = await checkRateLimit({
+    namespace: `upload-${scope}`,
+    identifier: user.id,
+    limit: scope === "avatar" ? 5 : 20,
+    windowMs: 60 * 60 * 1000,
+  });
+  if (uploadLimit.limited) {
+    return NextResponse.json({ error: "Zu viele Uploads. Bitte später erneut versuchen." }, {
+      status: 429,
+      headers: { "Retry-After": String(uploadLimit.retryAfterSeconds) },
+    });
+  }
+
   const uploadedUrls: string[] = [];
 
   try {
@@ -78,23 +99,25 @@ export async function POST(request: Request) {
       }
 
       const buffer = Buffer.from(await file.arrayBuffer());
-      if (!isAllowedImageBuffer(buffer)) {
+      const imageType = detectImageType(buffer);
+      if (!imageType) {
         return NextResponse.json(
           { error: `Datei '${file.name}' ist kein unterstütztes Bildformat.` },
           { status: 400 },
         );
       }
 
-      const url = await storeProductImage(file.name, buffer);
+      const url = await storeProductImage(file.name, buffer, imageType.extension, imageType.contentType);
       uploadedUrls.push(url);
     }
   } catch (error) {
     // Storage failures (e.g. missing BLOB_READ_WRITE_TOKEN in production)
     // must still return JSON, otherwise the client crashes trying to parse
     // an empty/HTML error body.
-    console.error("[uploads:store]", error);
-    const message = error instanceof Error ? error.message : "Upload fehlgeschlagen.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[uploads:store] Upload storage failed", {
+      errorType: error instanceof Error ? error.name : "unknown",
+    });
+    return NextResponse.json({ error: "Upload fehlgeschlagen. Bitte später erneut versuchen." }, { status: 500 });
   }
 
   return NextResponse.json({ urls: uploadedUrls });

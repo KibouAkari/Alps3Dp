@@ -10,7 +10,6 @@ export type Product = {
   salePriceCents?: number;
   category: Category;
   images: string[];
-  stock: number;
   clicks: number;
   sold: number;
   isHidden?: boolean;

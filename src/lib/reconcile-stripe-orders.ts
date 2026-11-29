@@ -42,8 +42,12 @@ export async function reconcileRecentStripeOrders() {
         if (updated.count === 0) continue;
 
         reconciled += 1;
-        const cart = await db.cart.findUnique({ where: { userId: order.userId }, select: { id: true } });
-        if (cart) await db.cartItem.deleteMany({ where: { cartId: cart.id } });
+        if (order.userId) {
+          const cart = await db.cart.findUnique({ where: { userId: order.userId }, select: { id: true } });
+          if (cart) await db.cartItem.deleteMany({
+            where: { cartId: cart.id, productId: { in: order.items.map((item) => item.productId) } },
+          });
+        }
 
         try {
           await sendOrderEmailsForOrder(order);

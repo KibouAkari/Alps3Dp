@@ -44,3 +44,25 @@ export function clearGuestCart(): void {
   localStorage.removeItem(STORAGE_KEY);
   window.dispatchEvent(new Event("cart:updated"));
 }
+
+export async function mergeGuestCartIntoAccount(): Promise<void> {
+  const guestItems = getGuestCart();
+  if (!guestItems.length) return;
+  try {
+    const currentResponse = await fetch("/api/cart", { credentials: "include", cache: "no-store" });
+    if (!currentResponse.ok) return;
+    const current = await currentResponse.json() as { items?: Array<{ productId: string; quantity: number }> };
+    const quantities = new Map<string, number>();
+    for (const item of current.items || []) quantities.set(item.productId, item.quantity);
+    for (const item of guestItems) quantities.set(item.productId, Math.min(20, (quantities.get(item.productId) || 0) + item.quantity));
+    const response = await fetch("/api/cart", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ items: [...quantities].map(([productId, quantity]) => ({ productId, quantity })) }),
+    });
+    if (response.ok) clearGuestCart();
+  } catch {
+    // Keep the local cart if the merge cannot be completed; it can be retried.
+  }
+}

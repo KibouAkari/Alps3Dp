@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { getSessionUserFromToken, AUTH_COOKIE_NAME } from "@/lib/session";
+import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 // Reads and updates the signed-in user's profile (name, username, avatar).
 // Email and password changes have their own dedicated, more sensitive routes.
@@ -20,17 +21,9 @@ const updateProfileSchema = z.object({
     .optional(),
 });
 
-function getCookieToken(request: Request) {
-  return request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(`${AUTH_COOKIE_NAME}=`))
-    ?.split("=")[1];
-}
 
 export async function GET(request: Request) {
-  const sessionUser = await getSessionUserFromToken(getCookieToken(request));
+  const sessionUser = await getSessionUserFromToken(getSessionTokenFromRequest(request));
 
   if (!sessionUser) {
     return NextResponse.json({ error: "Nicht eingeloggt." }, { status: 401 });
@@ -46,6 +39,7 @@ export async function GET(request: Request) {
       username: true,
       avatarUrl: true,
       email: true,
+      pendingEmail: true,
       emailVerifiedAt: true,
       addresses: {
         orderBy: { createdAt: "desc" },
@@ -104,6 +98,7 @@ export async function GET(request: Request) {
       username: fullUser.username,
       avatarUrl: fullUser.avatarUrl,
       email: fullUser.email,
+      pendingEmail: fullUser.pendingEmail,
       emailVerified: Boolean(fullUser.emailVerifiedAt),
       addresses: fullUser.addresses,
       paymentMethods: fullUser.savedPaymentMethods,
@@ -119,7 +114,7 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const sessionUser = await getSessionUserFromToken(getCookieToken(request));
+  const sessionUser = await getSessionUserFromToken(getSessionTokenFromRequest(request));
 
   if (!sessionUser) {
     return NextResponse.json({ error: "Nicht eingeloggt." }, { status: 401 });
@@ -146,16 +141,24 @@ export async function PATCH(request: Request) {
     }
   }
 
-  const updatedUser = await db.user.update({
-    where: { id: sessionUser.id },
-    data: {
-      firstName: parsed.data.firstName ?? undefined,
-      lastName: parsed.data.lastName ?? undefined,
-      salutation: parsed.data.salutation ?? undefined,
-      username: parsed.data.username ? parsed.data.username.trim().toLowerCase() : undefined,
-      avatarUrl: parsed.data.avatarUrl ?? undefined,
-    },
-  });
+  let updatedUser;
+  try {
+    updatedUser = await db.user.update({
+      where: { id: sessionUser.id },
+      data: {
+        firstName: parsed.data.firstName ?? undefined,
+        lastName: parsed.data.lastName ?? undefined,
+        salutation: parsed.data.salutation ?? undefined,
+        username: parsed.data.username ? parsed.data.username.trim().toLowerCase() : undefined,
+        avatarUrl: parsed.data.avatarUrl ?? undefined,
+      },
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ error: "Username ist bereits vergeben." }, { status: 409 });
+    }
+    throw error;
+  }
 
   return NextResponse.json({
     id: updatedUser.id,

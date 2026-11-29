@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { clearGuestCart } from "@/lib/guest-cart";
 
 type PaymentResultProps = {
-  variant: "success" | "failed";
+  variant: "success" | "failed" | "pending";
 };
 
 export function PaymentResult({ variant }: PaymentResultProps) {
@@ -38,11 +38,13 @@ export function PaymentResult({ variant }: PaymentResultProps) {
           Alps3Dp Bestellung
         </p>
         <h1 className="payment-result-title mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
-          {isSuccess ? "Zahlung erfolgreich" : "Zahlung nicht abgeschlossen"}
+          {isSuccess ? "Zahlung erfolgreich" : variant === "pending" ? "Zahlung wird bestätigt" : "Zahlung nicht abgeschlossen"}
         </h1>
         <p className="mx-auto mt-4 max-w-lg text-base leading-7 text-slate-600">
           {isSuccess
             ? "Danke für deine Bestellung. Wir haben die Zahlung erhalten und senden dir die Bestätigung per E-Mail."
+            : variant === "pending"
+              ? "Deine Zahlung ist noch in Bearbeitung. Bitte aktualisiere die Seite in Kürze oder prüfe deine E-Mail."
             : "Die Zahlung wurde abgebrochen oder konnte nicht abgeschlossen werden. Deine Bestellung ist noch nicht bezahlt."}
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-3">

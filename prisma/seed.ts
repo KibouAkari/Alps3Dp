@@ -24,13 +24,29 @@ const prisma = new PrismaClient();
 
 async function main() {
   const adminEmail = process.env.ADMIN_EMAIL || "admin@alps3dp.ch";
-  const adminPassword = process.env.ADMIN_PASSWORD || "ChangeMe-Admin-2026!";
+  const adminPassword = process.env.ADMIN_PASSWORD;
   const adminFirstName = process.env.ADMIN_FIRST_NAME || "Alps3Dp";
   const adminLastName = process.env.ADMIN_LAST_NAME || "Admin";
 
-  await prisma.user.upsert({
-    where: { email: adminEmail },
-    create: {
+  const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail } });
+  if (existingAdmin) {
+    await prisma.user.update({
+      where: { id: existingAdmin.id },
+      data: {
+        firstName: adminFirstName,
+        lastName: adminLastName,
+        salutation: "Herr",
+        role: "ADMIN",
+        emailVerifiedAt: existingAdmin.emailVerifiedAt || new Date(),
+        ...(adminPassword ? { passwordHash: await bcrypt.hash(adminPassword, 12) } : {}),
+      },
+    });
+  } else {
+    if (!adminPassword || adminPassword.length < 12) {
+      throw new Error("Setze ADMIN_PASSWORD mit mindestens 12 Zeichen, bevor du erstmals den Admin seedest.");
+    }
+    await prisma.user.create({
+      data: {
       email: adminEmail,
       firstName: adminFirstName,
       lastName: adminLastName,
@@ -38,16 +54,9 @@ async function main() {
       role: "ADMIN",
       emailVerifiedAt: new Date(),
       passwordHash: await bcrypt.hash(adminPassword, 12),
-    },
-    update: {
-      firstName: adminFirstName,
-      lastName: adminLastName,
-      salutation: "Herr",
-      role: "ADMIN",
-      emailVerifiedAt: new Date(),
-      passwordHash: await bcrypt.hash(adminPassword, 12),
-    },
-  });
+      },
+    });
+  }
 
   await prisma.siteSetting.upsert({
     where: { key: "shipping_cents" },
@@ -55,7 +64,7 @@ async function main() {
     update: {},
   });
 
-  console.log("Seed complete. Admin user ensured.");
+  console.log("Seed complete. Admin user ensured; password is only replaced when ADMIN_PASSWORD is explicitly set.");
 }
 
 main()

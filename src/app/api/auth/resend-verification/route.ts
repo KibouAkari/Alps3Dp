@@ -15,13 +15,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Nicht eingeloggt." }, { status: 401 });
   }
 
-  const ipRate = checkRateLimit({
+  const ipRate = await checkRateLimit({
     namespace: "verify-resend-ip",
     identifier: getClientIp(request),
     limit: 10,
     windowMs: 60 * 60 * 1000,
   });
-  const accountRate = checkRateLimit({
+  const accountRate = await checkRateLimit({
     namespace: "verify-resend-account",
     identifier: session.id,
     limit: 3,
@@ -41,10 +41,11 @@ export async function POST(request: Request) {
     await lockUserForUpdate(tx, session.id);
     const user = await tx.user.findUnique({
       where: { id: session.id },
-      select: { id: true, email: true, emailVerifiedAt: true },
+      select: { id: true, email: true, pendingEmail: true, emailVerifiedAt: true },
     });
     if (!user) return { status: "missing" as const };
-    if (user.emailVerifiedAt) return { status: "verified" as const };
+    const targetEmail = user.pendingEmail || (!user.emailVerifiedAt ? user.email : null);
+    if (!targetEmail) return { status: "verified" as const };
 
     await tx.emailVerificationToken.deleteMany({ where: { userId: user.id } });
     await tx.emailVerificationToken.create({
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
         expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
       },
     });
-    return { status: "issued" as const, email: user.email };
+    return { status: "issued" as const, email: targetEmail };
   });
   if (result.status === "missing") {
     return NextResponse.json({ error: "Nicht eingeloggt." }, { status: 401 });

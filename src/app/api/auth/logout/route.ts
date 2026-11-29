@@ -16,6 +16,9 @@ export async function POST(request: Request) {
 
   const response = NextResponse.json({ success: true });
   response.cookies.set(AUTH_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
     path: "/",
     expires: new Date(0),
   });

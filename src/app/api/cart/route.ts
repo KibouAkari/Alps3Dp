@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { getSessionUserFromToken, AUTH_COOKIE_NAME } from "@/lib/session";
+import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 // Database-backed cart for signed-in users. Anonymous shoppers use the
 // browser-only cart in src/lib/guest-cart.ts instead — GET simply returns an
@@ -11,30 +11,14 @@ const updateCartSchema = z.object({
   items: z.array(
     z.object({
       productId: z.string().min(1),
-      quantity: z.number().int().nonnegative(),
+      quantity: z.number().int().nonnegative().max(20),
     }),
   ),
 });
 
-function getCookieToken(request: Request) {
-  return request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(`${AUTH_COOKIE_NAME}=`))
-    ?.split("=")[1];
-}
 
 async function getAuthedUser(request: Request) {
-  return getSessionUserFromToken(getCookieToken(request));
-}
-
-async function getOrCreateCart(userId: string) {
-  return db.cart.upsert({
-    where: { userId },
-    create: { userId },
-    update: {},
-  });
+  return getSessionUserFromToken(getSessionTokenFromRequest(request));
 }
 
 export async function GET(request: Request) {
@@ -47,6 +31,7 @@ export async function GET(request: Request) {
     where: { userId: user.id },
     include: {
       items: {
+        where: { product: { isHidden: false, deletedAt: null } },
         include: {
           product: {
             include: {
@@ -71,7 +56,6 @@ export async function GET(request: Request) {
       priceCents: number;
       salePriceCents: number | null;
       images: Array<{ sortOrder: number; url: string }>;
-      stock: number;
     };
   }) => ({
     productId: entry.productId,
@@ -87,7 +71,6 @@ export async function GET(request: Request) {
       images: entry.product.images
         .sort((a: { sortOrder: number }, b: { sortOrder: number }) => a.sortOrder - b.sortOrder)
         .map((image: { url: string }) => image.url),
-      stock: entry.product.stock,
     },
   }));
 
@@ -106,20 +89,28 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "Ungueltiger Warenkorb." }, { status: 400 });
   }
 
-  const cart = await getOrCreateCart(user.id);
-
-  await db.cartItem.deleteMany({ where: { cartId: cart.id } });
-
-  const validItems = parsed.data.items.filter((item) => item.quantity > 0);
-  if (validItems.length > 0) {
-    await db.cartItem.createMany({
-      data: validItems.map((item) => ({
-        cartId: cart.id,
-        productId: item.productId,
-        quantity: item.quantity,
-      })),
-    });
+  const combined = new Map<string, number>();
+  for (const item of parsed.data.items) {
+    if (item.quantity > 0) combined.set(item.productId, (combined.get(item.productId) || 0) + item.quantity);
   }
+  if ([...combined.values()].some((quantity) => quantity > 20)) {
+    return NextResponse.json({ error: "Maximal 20 Stück pro Produkt erlaubt." }, { status: 400 });
+  }
+  const productIds = [...combined.keys()];
+  const availableCount = productIds.length === 0 ? 0 : await db.product.count({
+    where: { id: { in: productIds }, isHidden: false, deletedAt: null },
+  });
+  if (availableCount !== productIds.length) {
+    return NextResponse.json({ error: "Ein Produkt ist nicht mehr verfügbar." }, { status: 400 });
+  }
+
+  await db.$transaction(async (tx) => {
+    const cart = await tx.cart.upsert({ where: { userId: user.id }, create: { userId: user.id }, update: {} });
+    await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
+    if (productIds.length) await tx.cartItem.createMany({
+      data: [...combined].map(([productId, quantity]) => ({ cartId: cart.id, productId, quantity })),
+    });
+  });
 
   return NextResponse.json({ success: true });
 }

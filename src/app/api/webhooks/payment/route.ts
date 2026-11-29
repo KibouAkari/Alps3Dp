@@ -59,6 +59,12 @@ export async function POST(request: Request) {
       }
 
       if (typeof session.amount_total === "number" && session.amount_total !== existingOrder.totalCents) {
+        console.error("[webhook:payment:amount-mismatch]", {
+          orderId,
+          sessionId: session.id,
+          expectedCents: existingOrder.totalCents,
+          receivedCents: session.amount_total,
+        });
         return NextResponse.json({ received: true, ignored: "amount-mismatch" });
       }
 
@@ -97,9 +103,16 @@ export async function POST(request: Request) {
         return NextResponse.json({ received: true, deduplicated: true });
       }
 
-      const cart = await db.cart.findUnique({ where: { userId: order.userId } });
-      if (cart) {
-        await db.cartItem.deleteMany({ where: { cartId: cart.id } });
+      if (order.userId) {
+        const cart = await db.cart.findUnique({ where: { userId: order.userId } });
+        if (cart) {
+          await db.cartItem.deleteMany({
+            where: {
+              cartId: cart.id,
+              productId: { in: order.items.map((item) => item.productId) },
+            },
+          });
+        }
       }
 
       // Order is already marked PAID above; a mail failure must not make

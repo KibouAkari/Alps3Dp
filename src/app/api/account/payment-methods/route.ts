@@ -2,19 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { getSessionUserFromToken, AUTH_COOKIE_NAME } from "@/lib/session";
+import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 // Stores only non-sensitive references to payment methods (e.g. last 4
 // digits, a Stripe payment method id) for display and quick reselection at
 // checkout — full card data is never handled or stored by this app.
-function getCookieToken(request: Request) {
-  return request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(`${AUTH_COOKIE_NAME}=`))
-    ?.split("=")[1];
-}
 
 const createPaymentMethodSchema = z.object({
   type: z.literal("card"),
@@ -27,7 +19,7 @@ const createPaymentMethodSchema = z.object({
 
 // GET - Retrieve all payment methods for user
 export async function GET(request: Request) {
-  const user = await getSessionUserFromToken(getCookieToken(request));
+  const user = await getSessionUserFromToken(getSessionTokenFromRequest(request));
 
   if (!user) {
     return NextResponse.json({ error: "Nicht authentifiziert." }, { status: 401 });
@@ -53,7 +45,7 @@ export async function GET(request: Request) {
 
 // POST - Create new payment method
 export async function POST(request: Request) {
-  const user = await getSessionUserFromToken(getCookieToken(request));
+  const user = await getSessionUserFromToken(getSessionTokenFromRequest(request));
 
   if (!user) {
     return NextResponse.json({ error: "Nicht authentifiziert." }, { status: 401 });

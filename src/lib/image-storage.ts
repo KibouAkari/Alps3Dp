@@ -8,9 +8,8 @@ import { put } from "@vercel/blob";
 
 // Strips the original file name down to a safe, unique slug so user-supplied
 // input never reaches the filesystem or storage path unescaped.
-function normalizeFileName(input: string) {
-  const extension = path.extname(input || "").toLowerCase() || ".webp";
-  const baseName = path.basename(input || "upload", extension);
+function normalizeFileName(input: string, extension: string) {
+  const baseName = path.basename(input || "upload", path.extname(input || ""));
   const safeBase = baseName
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
@@ -28,9 +27,9 @@ const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
   ".gif": "image/gif",
 };
 
-export async function storeProductImage(fileName: string, data: Buffer) {
-  const normalizedName = normalizeFileName(fileName);
-  const contentType = CONTENT_TYPE_BY_EXTENSION[path.extname(normalizedName)] || "application/octet-stream";
+export async function storeProductImage(fileName: string, data: Buffer, extension: string, contentType: string) {
+  if (CONTENT_TYPE_BY_EXTENSION[extension] !== contentType) throw new Error("Unsupported image type");
+  const normalizedName = normalizeFileName(fileName, extension);
 
   if (process.env.BLOB_READ_WRITE_TOKEN) {
     const blob = await put(`products/${normalizedName}`, data, {

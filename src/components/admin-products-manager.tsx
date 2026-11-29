@@ -16,7 +16,6 @@ type ProductForm = {
   category: string;
   priceCents: number;
   salePriceCents?: number;
-  stock: number;
   images: string[];
   isHidden: boolean;
 };
@@ -27,7 +26,6 @@ const defaultForm: ProductForm = {
   category: "",
   priceCents: 2900,
   salePriceCents: undefined,
-  stock: 0,
   images: [],
   isHidden: false,
 };
@@ -155,7 +153,6 @@ export function AdminProductsManager() {
       category: form.category || undefined,
       priceCents: form.priceCents,
       salePriceCents: form.salePriceCents,
-      stock: form.stock,
       images: form.images,
       isHidden: form.isHidden,
     };
@@ -195,7 +192,6 @@ export function AdminProductsManager() {
         category: product.category,
         priceCents: product.priceCents,
         salePriceCents: product.salePriceCents,
-        stock: product.stock,
         images: product.images,
         isHidden: !product.isHidden,
       }),
@@ -542,17 +538,6 @@ export function AdminProductsManager() {
               />
             </label>
 
-            <label className="space-y-1 text-sm text-[var(--muted)]">
-              <span>Lagerbestand</span>
-              <input
-                type="number"
-                value={form.stock}
-                min={0}
-                onChange={(event) => setForm((prev) => ({ ...prev, stock: Number(event.target.value) }))}
-                className="field-input"
-              />
-            </label>
-
             <label className="field-box flex items-center gap-2 px-3 py-2 text-sm text-[var(--fg)]">
               <input
                 type="checkbox"
@@ -628,7 +613,6 @@ export function AdminProductsManager() {
                           category: product.category,
                           priceCents: product.priceCents,
                           salePriceCents: product.salePriceCents,
-                          stock: product.stock,
                           images: product.images,
                           isHidden: Boolean(product.isHidden),
                         })

@@ -16,7 +16,7 @@ const contactSchema = z.object({
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkRateLimit({
     namespace: "contact-ip",
     identifier: ip,
     limit: 5,
@@ -39,7 +39,9 @@ export async function POST(request: Request) {
     await sendContactMessage(parsed.data);
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("[contact]", error);
+    console.error("[contact] Message delivery failed", {
+      errorType: error instanceof Error ? error.name : "unknown",
+    });
     return NextResponse.json({ error: "Nachricht konnte nicht gesendet werden." }, { status: 502 });
   }
 }

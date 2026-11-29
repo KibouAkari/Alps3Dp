@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Stripe from "stripe";
 
-type User = { id: string; email: string; passwordHash: string; firstName: string|null; lastName: string|null; username: string|null; avatarUrl: null; salutation: null; role: "CUSTOMER"; emailVerifiedAt: Date|null };
+type User = { id: string; email: string; pendingEmail: string|null; passwordHash: string; firstName: string|null; lastName: string|null; username: string|null; avatarUrl: null; salutation: null; role: "CUSTOMER"; emailVerifiedAt: Date|null };
 type Token = { id: string; userId: string; tokenHash: string; usedAt: Date|null; expiresAt: Date };
 type Session = { userId: string; tokenHash: string; expiresAt: Date };
 type Mail = { from: string; to: string; subject: string; html: string; text: string };
@@ -16,6 +16,7 @@ let order: Record<string, any> | null = null;
 const originalFetch = globalThis.fetch;
 const empty = () => ({ count: 0 });
 const userLocks = new Map<string, Promise<void>>();
+const rateBuckets = new Map<string, {count:number;resetAt:Date}>();
 
 function tokenMatches(record: Token, where: Record<string,any>) {
   return record.tokenHash === where.tokenHash &&
@@ -25,9 +26,11 @@ function tokenMatches(record: Token, where: Record<string,any>) {
 const testDb: any = {
   user: {
     findUnique: async ({where}: any) => users.find(u => where.email ? u.email === where.email : u.id === where.id) || null,
-    findFirst: async ({where}: any) => users.find(u => u.username && u.username === where.username) || null,
+    findFirst: async ({where}: any) => users.find(u => where.id?.not && u.id === where.id.not ? false : where.username
+      ? Boolean(u.username && u.username === where.username)
+      : where.OR?.some((condition:any) => condition.email ? u.email===condition.email : condition.pendingEmail ? u.pendingEmail===condition.pendingEmail : false)) || null,
     create: async ({data}: any) => {
-      const u: User = { id: `test-user-${++counter}`, emailVerifiedAt: null, role:"CUSTOMER", avatarUrl:null, salutation:null, username:null, firstName:null, lastName:null, ...data };
+      const u: User = { id: `test-user-${++counter}`, emailVerifiedAt: null, pendingEmail:null, role:"CUSTOMER", avatarUrl:null, salutation:null, username:null, firstName:null, lastName:null, ...data };
       users.push(u); return u;
     },
     update: async ({where,data}: any) => {
@@ -110,6 +113,15 @@ const testDb: any = {
       releases.reverse().forEach(release => release());
     }
   },
+  $queryRaw: async (_query:TemplateStringsArray,key:string,windowMs:number) => {
+    const now=Date.now();
+    const current=rateBuckets.get(key);
+    if(!current||current.resetAt.getTime()<=now){
+      const next={count:1,resetAt:new Date(now+windowMs)};rateBuckets.set(key,next);return [next];
+    }
+    current.count+=1;return [current];
+  },
+  $executeRaw: async () => 0,
 };
 
 // db.ts supports global.prisma in development/test; no database connections.
@@ -193,32 +205,34 @@ test("Registration, resend verification, link consumption, email change and re-v
   ]);
   assert.equal(resend.status,200);
   assert.equal(change.status,200);
-  assert.equal(users[0].email,"changed@example.test");
+  assert.equal(users[0].email,"test1@example.test");
+  assert.equal(users[0].pendingEmail,"changed@example.test");
   assert.equal(users[0].emailVerifiedAt,null);
   assert.equal(verifyTokens.filter(token=>token.userId===users[0].id).length,1);
 
-  const issuedMessages=messages.slice(1);
+  const issuedMessages=messages.slice(1).filter(message => message.html.includes("/api/auth/verify-email?token="));
+  assert.ok(messages.some(message => message.to === "test1@example.test" && message.subject.includes("Änderung")));
   const issuedTokens=issuedMessages.map(message =>
     tokenFromMail(message,/api\/auth\/verify-email\?token=([a-f0-9]+)/));
   assert.equal(new Set(issuedTokens).size,2);
-  const invalid=await routes.verify.GET(new Request(
+  const scannerGet=await routes.verify.GET(new Request(
     "https://www.alps3dp.ch/api/auth/verify-email?token="+originalToken));
-  assert.match(invalid.headers.get("location")||"",/verified=invalid/);
+  assert.match(scannerGet.headers.get("location")||"",/\/auth\/verify-email\?token=/);
   const verificationResults=await Promise.all(issuedTokens.map(async token => {
-    const response=await routes.verify.GET(new Request(
-      "https://www.alps3dp.ch/api/auth/verify-email?token="+token));
-    return {token,location:response.headers.get("location")||""};
+    const response=await routes.verify.POST(post("/api/auth/verify-email",{token},"192.0.2.19"));
+    return {token,success:response.ok};
   }));
-  const successful=verificationResults.filter(result=>result.location.includes("verified=ok"));
+  const successful=verificationResults.filter(result=>result.success);
   assert.equal(successful.length,1);
   const finalToken=successful[0].token;
   const finalMessage=issuedMessages.find(message =>
     tokenFromMail(message,/api\/auth\/verify-email\?token=([a-f0-9]+)/)===finalToken);
   assert.equal(finalMessage?.to,"changed@example.test");
+  assert.equal(users[0].email,"changed@example.test");
+  assert.equal(users[0].pendingEmail,null);
   assert.ok(users[0].emailVerifiedAt);
-  const replay=await routes.verify.GET(new Request(
-    "https://www.alps3dp.ch/api/auth/verify-email?token="+finalToken));
-  assert.match(replay.headers.get("location")||"",/verified=invalid/);
+  const replay=await routes.verify.POST(post("/api/auth/verify-email",{token:finalToken},"192.0.2.20"));
+  assert.equal(replay.status,400);
 });
 
 test("Reset mails, invalidating older tokens, one-time reset, and session invalidation",async()=>{
@@ -262,7 +276,8 @@ test("Reset mails, invalidating older tokens, one-time reset, and session invali
   assert.equal(good.status,200);
   assert.equal(messages.filter(m=>m.subject.includes("Willkommen")).length,0,
     "Login must not repeat an earlier registration welcome email");
-  assert.ok(messages.some(m=>m.subject.includes("Neue Anmeldung")));
+  assert.equal(messages.some(m=>m.subject.includes("Neue Anmeldung")),false,
+    "Routine logins must not block on or send repetitive security email");
 });
 
 test("Support form generates both owner enquiry and customer acknowledgment",async()=>{

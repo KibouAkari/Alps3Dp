@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { hashPassword, hashOpaqueToken, verifyPassword } from "@/lib/security";
-import { getSessionUserFromToken, AUTH_COOKIE_NAME } from "@/lib/session";
+import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 // Self-service password change while already signed in; requires re-entering
 // the current password even though a valid session cookie is present.
@@ -13,17 +13,9 @@ const updatePasswordSchema = z.object({
   newPassword: z.string().min(8).max(128),
 });
 
-function getCookieToken(request: Request) {
-  return request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(`${AUTH_COOKIE_NAME}=`))
-    ?.split("=")[1];
-}
 
 export async function PATCH(request: Request) {
-  const sessionUser = await getSessionUserFromToken(getCookieToken(request));
+  const sessionUser = await getSessionUserFromToken(getSessionTokenFromRequest(request));
   if (!sessionUser) {
     return NextResponse.json({ error: "Nicht eingeloggt." }, { status: 401 });
   }
@@ -31,7 +23,7 @@ export async function PATCH(request: Request) {
   // A stolen session cookie shouldn't be enough to brute-force the current
   // password, so this is rate-limited per account in addition to per IP.
   const ip = getClientIp(request);
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkRateLimit({
     namespace: "account-password",
     identifier: `${ip}:${sessionUser.id}`,
     limit: 5,
@@ -73,7 +65,7 @@ export async function PATCH(request: Request) {
 
   // Keep the current session alive but sign the account out everywhere else,
   // in case the old password had leaked and another session is compromised.
-  const currentToken = getCookieToken(request);
+  const currentToken = getSessionTokenFromRequest(request);
   await db.userSession.deleteMany({
     where: {
       userId: user.id,

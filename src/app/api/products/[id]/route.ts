@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { mapProduct } from "@/lib/product-mapper";
 import { makeSlug } from "@/lib/security";
-import { getSessionUserFromToken, AUTH_COOKIE_NAME } from "@/lib/session";
+import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 // Admin-only update/delete for a single product.
 const productSchema = z.object({
@@ -13,8 +13,7 @@ const productSchema = z.object({
   description: z.string().min(4).max(10000),
   category: z.string().trim().optional(),
   priceCents: z.number().int().positive(),
-  salePriceCents: z.number().int().nonnegative().optional().nullable(),
-  stock: z.number().int().nonnegative(),
+  salePriceCents: z.number().int().positive().optional().nullable(),
   images: z
     .array(
       z
@@ -26,19 +25,15 @@ const productSchema = z.object({
     )
     .min(1),
   isHidden: z.boolean().optional(),
+}).superRefine((data, context) => {
+  if (data.salePriceCents != null && data.salePriceCents >= data.priceCents) {
+    context.addIssue({ code: "custom", path: ["salePriceCents"], message: "Der Aktionspreis muss unter dem Normalpreis liegen." });
+  }
 });
 
-function getCookieToken(request: Request) {
-  return request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(`${AUTH_COOKIE_NAME}=`))
-    ?.split("=")[1];
-}
 
 async function requireAdmin(request: Request) {
-  const user = await getSessionUserFromToken(getCookieToken(request));
+  const user = await getSessionUserFromToken(getSessionTokenFromRequest(request));
   return Boolean(user && user.role === "ADMIN");
 }
 
@@ -68,22 +63,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       categoryId = category.id;
     }
 
-    await db.productImage.deleteMany({ where: { productId: id } });
-    const updated = await db.product.update({
-      where: { id },
-      data: {
-        title: data.title,
-        description: data.description,
-        categoryId,
-        priceCents: data.priceCents,
-        salePriceCents: data.salePriceCents ?? null,
-        stock: data.stock,
-        isHidden: data.isHidden ?? false,
-        images: {
-          create: data.images.map((url, index) => ({ url, sortOrder: index })),
+    const updated = await db.$transaction(async (tx) => {
+      await tx.productImage.deleteMany({ where: { productId: id } });
+      return tx.product.update({
+        where: { id },
+        data: {
+          title: data.title,
+          description: data.description,
+          categoryId,
+          priceCents: data.priceCents,
+          salePriceCents: data.salePriceCents ?? null,
+          ...(data.isHidden !== undefined ? { isHidden: data.isHidden } : {}),
+          images: { create: data.images.map((url, index) => ({ url, sortOrder: index })) },
         },
-      },
-      include: { images: true, category: true },
+        include: { images: true, category: true },
+      });
     });
 
     return NextResponse.json({ product: mapProduct(updated) });

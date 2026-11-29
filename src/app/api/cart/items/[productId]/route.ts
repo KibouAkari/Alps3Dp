@@ -2,21 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { getSessionUserFromToken, AUTH_COOKIE_NAME } from "@/lib/session";
+import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
 // Updates or removes a single cart line. Setting quantity to 0 deletes it.
 const updateSchema = z.object({
-  quantity: z.number().int().nonnegative(),
+  quantity: z.number().int().nonnegative().max(20),
 });
 
-function getCookieToken(request: Request) {
-  return request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(`${AUTH_COOKIE_NAME}=`))
-    ?.split("=")[1];
-}
 
 async function getCartId(userId: string) {
   const cart = await db.cart.findUnique({ where: { userId } });
@@ -24,7 +16,7 @@ async function getCartId(userId: string) {
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ productId: string }> }) {
-  const user = await getSessionUserFromToken(getCookieToken(request));
+  const user = await getSessionUserFromToken(getSessionTokenFromRequest(request));
   if (!user) {
     return NextResponse.json({ error: "Bitte zuerst einloggen." }, { status: 401 });
   }
@@ -47,17 +39,24 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ pr
     return NextResponse.json({ success: true });
   }
 
-  await db.cartItem.upsert({
-    where: { cartId_productId: { cartId, productId } },
-    create: { cartId, productId, quantity: parsed.data.quantity },
-    update: { quantity: parsed.data.quantity },
-  });
+  const product = await db.product.findFirst({ where: { id: productId, isHidden: false, deletedAt: null }, select: { id: true } });
+  if (!product) return NextResponse.json({ error: "Produkt ist nicht verfügbar." }, { status: 404 });
+
+  try {
+    await db.cartItem.upsert({
+      where: { cartId_productId: { cartId, productId } },
+      create: { cartId, productId, quantity: parsed.data.quantity },
+      update: { quantity: parsed.data.quantity },
+    });
+  } catch {
+    return NextResponse.json({ error: "Produkt konnte nicht in den Warenkorb gelegt werden." }, { status: 400 });
+  }
 
   return NextResponse.json({ success: true });
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ productId: string }> }) {
-  const user = await getSessionUserFromToken(getCookieToken(request));
+  const user = await getSessionUserFromToken(getSessionTokenFromRequest(request));
   if (!user) {
     return NextResponse.json({ error: "Bitte zuerst einloggen." }, { status: 401 });
   }

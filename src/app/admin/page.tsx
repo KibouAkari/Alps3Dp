@@ -8,7 +8,6 @@ import { AdminOpsTools } from "@/components/admin-ops-tools";
 import { formatChf } from "@/lib/data";
 import { db } from "@/lib/db";
 import { formatOrderNumber } from "@/lib/order-number";
-import { reconcileRecentStripeOrders } from "@/lib/reconcile-stripe-orders";
 import { getSessionUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +35,6 @@ export default async function AdminHomePage() {
   const user = await getSessionUser();
   if (!user || user.role !== "ADMIN") return <AdminGuard>{null}</AdminGuard>;
 
-  await reconcileRecentStripeOrders();
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const [paid30Days, paidOrderCount, pendingOrderCount, productsCount, latestOrdersRaw] = await Promise.all([
     db.order.aggregate({
@@ -49,7 +47,7 @@ export default async function AdminHomePage() {
     }),
     db.order.count({ where: { status: { in: ["PAID", "SHIPPED"] }, paymentProvider: "stripe" } }),
     db.order.count({ where: { status: "PENDING", paymentProvider: "stripe" } }),
-    db.product.count(),
+    db.product.count({ where: { deletedAt: null } }),
     db.order.findMany({
       orderBy: { createdAt: "desc" },
       take: 5,

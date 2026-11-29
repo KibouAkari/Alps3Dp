@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { sendLoginSuccessEmail } from "@/lib/mail";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { verifyPassword } from "@/lib/security";
+import { hashPassword, verifyPassword } from "@/lib/security";
 import { createSessionForUser, AUTH_COOKIE_NAME } from "@/lib/session";
+
 
 // Verifies credentials and issues a new session cookie. Both IP-wide and
 // per-account rate limits apply to slow down credential-stuffing attempts.
@@ -16,7 +16,7 @@ const loginSchema = z.object({
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
-  const ipRateLimit = checkRateLimit({
+  const ipRateLimit = await checkRateLimit({
     namespace: "auth-login-ip",
     identifier: ip,
     limit: 10,
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
   }
 
   const email = parsed.data.email.trim().toLowerCase();
-  const accountRateLimit = checkRateLimit({
+  const accountRateLimit = await checkRateLimit({
     namespace: "auth-login-account",
     identifier: `${ip}:${email}`,
     limit: 5,
@@ -58,7 +58,10 @@ export async function POST(request: Request) {
 
   const user = await db.user.findUnique({ where: { email } });
 
-  if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+  const passwordMatches = user
+    ? await verifyPassword(parsed.data.password, user.passwordHash)
+    : (await hashPassword(parsed.data.password), false);
+  if (!user || !passwordMatches) {
     return NextResponse.json({ error: "E-Mail oder Passwort ist falsch." }, { status: 401 });
   }
 
@@ -90,11 +93,5 @@ export async function POST(request: Request) {
   // Welcome + verification was already sent during registration. Session
   // count is not a reliable first-login indicator because expired sessions
   // are cleaned up; do not send duplicate welcome messages.
-  try {
-    await sendLoginSuccessEmail(user.email);
-  } catch {
-    console.error("[auth:login:mail] Login notice failed");
-  }
-
   return response;
 }

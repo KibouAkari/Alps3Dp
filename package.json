@@ -9,10 +9,10 @@
     "vercel-build": "npm run build",
     "start": "next start",
     "postinstall": "prisma generate",
-    "lint": "next lint",
+    "lint": "eslint src prisma/seed.ts",
     "typecheck": "tsc --noEmit",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev --name init",
+    "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
     "test:mail": "tsx --test tests/mail-delivery.test.ts tests/mail-flows.test.ts tests/mail-route-integration.test.ts"
   },
@@ -22,8 +22,9 @@
     "@vercel/analytics": "^2.0.1",
     "@vercel/blob": "^2.4.0",
     "bcryptjs": "^2.4.3",
-    "next": "^15.5.19",
-    "nodemailer": "^9.0.5",
+    "dotenv": "^16.6.1",
+    "next": "^16.4.6",
+    "nodemailer": "^10.6.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "resend": "^6.1.2",
@@ -43,7 +44,6 @@
     "prisma": "^6.16.2",
     "tailwindcss": "^3.4.13",
     "tsx": "^4.20.5",
-    "typescript": "^5.6.3",
-    "vercel": "^54.7.1"
+    "typescript": "^5.6.3"
   }
 }

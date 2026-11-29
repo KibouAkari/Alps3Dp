@@ -11,7 +11,8 @@ model User {
   id              String                 @id @default(cuid())
   email           String                 @unique
   avatarUrl       String?
-  username        String?
+  username        String?                @unique
+  pendingEmail    String?                @unique
   passwordHash    String
   firstName       String?
   lastName        String?
@@ -93,7 +94,6 @@ model Product {
   category       Category?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   priceCents     Int
   salePriceCents Int?
-  stock          Int
   isHidden       Boolean     @default(false)
   // Soft-delete: set instead of a hard delete when a product still has
   // order history, so past orders keep a valid product reference. Excluded
@@ -148,8 +148,8 @@ model Order {
   // Human-friendly, sequential order number shown to customers/admins
   // instead of the opaque cuid id (e.g. displayed as "ALP-000042").
   orderNumber           Int      @unique @default(autoincrement())
-  userId                String
-  user                  User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  userId                String?
+  user                  User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   status                OrderStatus @default(PENDING)
   subtotalCents         Int
   shippingCents         Int      @default(0)
@@ -214,6 +214,14 @@ model SiteSetting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+model RateLimitBucket {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
 }
 
 enum Role {

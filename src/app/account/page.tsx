@@ -56,6 +56,7 @@ export default function AccountPage() {
   const [newEmail, setNewEmail] = useState("");
   const [emailPassword, setEmailPassword] = useState("");
   const [emailVerified, setEmailVerified] = useState<boolean | null>(null);
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const [verificationSending, setVerificationSending] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -103,10 +104,11 @@ export default function AccountPage() {
             totalCents: entry.totalCents,
           }))
         );
-        const profile = data.profile as { addresses?: SavedAddress[]; email?: string; emailVerified?: boolean } | undefined;
+        const profile = data.profile as { addresses?: SavedAddress[]; email?: string; pendingEmail?: string | null; emailVerified?: boolean } | undefined;
         setAddresses(profile?.addresses || []);
         setNewEmail(profile?.email || "");
         setEmailVerified(Boolean(profile?.emailVerified));
+        setPendingEmail(profile?.pendingEmail || null);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Konto konnte nicht geladen werden."));
   }, [user]);
@@ -344,7 +346,7 @@ export default function AccountPage() {
                   }
                   setStatus((data.message as string | undefined) ||
                     "E-Mail geändert. Bitte Verifizierungs-Mail bestätigen.");
-                  setEmailVerified(false);
+                  setPendingEmail((data.pendingEmail as string | undefined) || null);
                   setEmailPassword("");
                 } catch (err) {
                   setError(err instanceof Error ? err.message : "E-Mail konnte nicht aktualisiert werden.");
@@ -354,9 +356,13 @@ export default function AccountPage() {
             >
               E-Mail aktualisieren
             </button>
-            {emailVerified === false && (
+            {(pendingEmail || emailVerified === false) && (
               <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-4">
-                <p className="text-sm text-slate-700">Deine E-Mail-Adresse ist noch nicht bestätigt.</p>
+                <p className="text-sm text-slate-700">
+                  {pendingEmail
+                    ? `Bestätige ${pendingEmail}. Bis dahin bleibt ${user?.email} deine aktive Adresse.`
+                    : "Deine E-Mail-Adresse ist noch nicht bestätigt."}
+                </p>
                 <button
                   type="button"
                   disabled={verificationSending}

@@ -15,7 +15,7 @@ const resetSchema = z.object({
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkRateLimit({
     namespace: "auth-reset-ip",
     identifier: ip,
     limit: 8,

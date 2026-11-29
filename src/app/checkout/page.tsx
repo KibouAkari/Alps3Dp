@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { formatChf } from "@/lib/data";
 import { parseJsonSafely } from "@/lib/fetch-json";
-import { getGuestCart, clearGuestCart, GUEST_CART_STORAGE_KEY, type GuestCartItem } from "@/lib/guest-cart";
+import { getGuestCart, GUEST_CART_STORAGE_KEY, type GuestCartItem } from "@/lib/guest-cart";
 
 type CartRow = {
   productId: string;
@@ -213,12 +213,10 @@ export default function CheckoutPage() {
                   });
                 }
               }
-              if (isGuest) clearGuestCart();
               window.location.href = data.checkoutUrl as string;
               return;
             }
 
-              if (isGuest) clearGuestCart();
               setStatus("Bestellung erfolgreich gespeichert.");
             } catch {
               setError("Checkout konnte nicht gestartet werden. Bitte versuche es erneut.");
@@ -252,12 +250,12 @@ export default function CheckoutPage() {
               ))}
             </select>
           )}
-          <input value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="Vorname" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
-          <input value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="Nachname" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
+          <input value={firstName} onChange={(e) => { setSelectedAddressId(""); setFirstName(e.target.value); }} placeholder="Vorname" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
+          <input value={lastName} onChange={(e) => { setSelectedAddressId(""); setLastName(e.target.value); }} placeholder="Nachname" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-Mail" className="sm:col-span-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
-          <input value={address1} onChange={(e) => setAddress1(e.target.value)} placeholder="Adresse" className="sm:col-span-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
-          <input value={zip} onChange={(e) => setZip(e.target.value)} placeholder="PLZ" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
-          <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Ort" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
+          <input value={address1} onChange={(e) => { setSelectedAddressId(""); setAddress1(e.target.value); }} placeholder="Adresse" className="sm:col-span-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
+          <input value={zip} onChange={(e) => { setSelectedAddressId(""); setZip(e.target.value); }} placeholder="PLZ" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
+          <input value={city} onChange={(e) => { setSelectedAddressId(""); setCity(e.target.value); }} placeholder="Ort" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
           {!isGuest && (
             <label className="sm:col-span-2 flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" checked={saveAddress} onChange={(e) => setSaveAddress(e.target.checked)} />
