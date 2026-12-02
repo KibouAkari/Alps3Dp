@@ -24,7 +24,7 @@ export type StripeReconciliationSummary = {
 // within serverless execution limits.
 export async function reconcileRecentStripeOrders(
   adminId: string,
-  cursor?: string,
+  afterOrderId?: string,
 ): Promise<StripeReconciliationSummary> {
   const empty: StripeReconciliationSummary = {
     checked: 0,
@@ -61,7 +61,7 @@ export async function reconcileRecentStripeOrders(
       ],
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    ...(afterOrderId ? { cursor: { id: afterOrderId }, skip: 1 } : {}),
     take: 101,
     select: {
       id: true,
@@ -100,11 +100,11 @@ export async function reconcileRecentStripeOrders(
     morePending,
     nextCursor: morePending ? candidates.at(-1)?.id ?? null : null,
   };
-  let cursor = 0;
+  let candidateIndex = 0;
 
   const reconcileOne = async () => {
-    while (cursor < candidates.length) {
-      const order = candidates[cursor++];
+    while (candidateIndex < candidates.length) {
+      const order = candidates[candidateIndex++];
       const paymentReference = order.paymentReference;
       if (!paymentReference) {
         summary.unchanged += 1;
