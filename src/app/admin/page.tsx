@@ -19,6 +19,7 @@ const statusColors: Record<string, string> = {
   PAID: "status-pill-visible",
   PENDING: "status-pill-hidden",
   SHIPPED: "status-pill-visible",
+  DELIVERED: "status-pill-visible",
   FAILED: "status-pill-hidden",
   CANCELLED: "status-pill-hidden",
 };
@@ -29,6 +30,7 @@ const statusLabels: Record<string, string> = {
   FAILED: "Fehlgeschlagen",
   CANCELLED: "Abgebrochen",
   SHIPPED: "Versendet",
+  DELIVERED: "Abgeschlossen",
 };
 
 export default async function AdminHomePage() {
@@ -36,17 +38,19 @@ export default async function AdminHomePage() {
   if (!user || user.role !== "ADMIN") return <AdminGuard>{null}</AdminGuard>;
 
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const [paid30Days, paidOrderCount, pendingOrderCount, productsCount, latestOrdersRaw] = await Promise.all([
+  const [paid30Days, paidOrderCount, pendingOrderCount, inProductionCount, shippedOrderCount, deliveredOrderCount, productsCount, latestOrdersRaw] = await Promise.all([
     db.order.aggregate({
       where: {
-        status: { in: ["PAID", "SHIPPED"] },
         paymentProvider: "stripe",
         paidAt: { gte: thirtyDaysAgo },
       },
       _sum: { totalCents: true },
     }),
-    db.order.count({ where: { status: { in: ["PAID", "SHIPPED"] }, paymentProvider: "stripe" } }),
+    db.order.count({ where: { paidAt: { not: null }, paymentProvider: "stripe" } }),
     db.order.count({ where: { status: "PENDING", paymentProvider: "stripe" } }),
+    db.order.count({ where: { status: "PAID", paymentProvider: "stripe" } }),
+    db.order.count({ where: { status: "SHIPPED", paymentProvider: "stripe" } }),
+    db.order.count({ where: { status: "DELIVERED", paymentProvider: "stripe" } }),
     db.product.count({ where: { deletedAt: null } }),
     db.order.findMany({
       orderBy: { createdAt: "desc" },
@@ -64,9 +68,11 @@ export default async function AdminHomePage() {
 
   const stats = [
     { label: "Umsatz (30 Tage)", value: formatChf(paid30Days._sum.totalCents || 0), change: "Bezahlte Stripe-Bestellungen" },
-    { label: "Bezahlte Bestellungen", value: String(paidOrderCount), change: `${pendingOrderCount} offen` },
+    { label: "Zahlung offen", value: String(pendingOrderCount), change: "Stripe-Bestellungen" },
+    { label: "In Bearbeitung", value: String(inProductionCount), change: `${paidOrderCount} bezahlt insgesamt` },
+    { label: "Versendet", value: String(shippedOrderCount), change: "Noch nicht abgeschlossen" },
+    { label: "Abgeschlossen", value: String(deliveredOrderCount), change: "Als zugestellt markiert" },
     { label: "Produkte", value: String(productsCount), change: "Live" },
-    { label: "Conversion", value: "-", change: "Noch keine Tracking-Daten" },
   ];
 
   const latestOrders = latestOrdersRaw as Array<{
@@ -96,8 +102,11 @@ export default async function AdminHomePage() {
             <Link href="/admin/products" className="press rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-700 transition">
               Produkte verwalten
             </Link>
+            <Link href="/admin/orders" className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 transition">
+              Bestellungen
+            </Link>
             <Link href={"/admin/stripe" as Route} className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 transition">
-              Stripe & Tests
+              Zahlungen
             </Link>
             <Link href="/admin/analytics" className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 transition">
               Monitoring
@@ -106,7 +115,7 @@ export default async function AdminHomePage() {
         </div>
 
         {/* KPI Cards */}
-        <div className="stagger-grid grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="stagger-grid grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {stats.map((stat) => (
             <div key={stat.label} className="dashboard-stat-card hover-lift rounded-2xl p-5 shadow-sm">
               <p className="text-xs font-medium uppercase tracking-wide text-slate-400">{stat.label}</p>
@@ -185,9 +194,9 @@ export default async function AdminHomePage() {
           <section className="panel-surface rounded-2xl p-5 shadow-sm">
             <h2 className="text-base font-semibold text-slate-900">System</h2>
             <ul className="mt-3 space-y-2 text-sm text-slate-600">
-              <li className="flex items-start gap-2"><span className="mt-0.5 text-emerald-500">●</span> DB, Auth, Warenkorb und Checkout sind live an Prisma angebunden</li>
-              <li className="flex items-start gap-2"><span className="mt-0.5 text-emerald-500">●</span> Lieferkosten werden zentral in Admin Einstellungen gepflegt</li>
-              <li className="flex items-start gap-2"><span className="mt-0.5 text-emerald-500">●</span> E-Mail und Stripe Webhook funktionieren sobald Env-Keys gesetzt sind</li>
+              <li className="flex items-start gap-2"><span className="mt-0.5 text-slate-400">●</span> Bestellstatus basiert auf Zahlungs- und Versandereignissen.</li>
+              <li className="flex items-start gap-2"><span className="mt-0.5 text-slate-400">●</span> Analytics und Zahlungsabgleich zeigen nur Daten, wenn die jeweiligen Zugangsdaten aktiv sind.</li>
+              <li className="flex items-start gap-2"><span className="mt-0.5 text-slate-400">●</span> Versand und Zustellung werden durch den Admin bestätigt.</li>
             </ul>
           </section>
         </div>

@@ -15,6 +15,7 @@ Use this checklist before launching to production.
 - [ ] Migration plan is reviewed
 - [ ] Production migrations are executed intentionally
 - [ ] Existing databases without migration history are backed up, baselined at `20261129180000_init`, then updated with `prisma migrate deploy` (including the guest-checkout cart identifier migration)
+- [ ] Apply `prisma migrate deploy` to add the `DELIVERED` order status before using admin delivery completion
 - [ ] The hardening migration is reviewed for username normalization, removal of legacy guest users and stock column, and optional guest order ownership
 - [ ] `RateLimitBucket` exists before deploying routes that call the database-backed limiter
 - [ ] Seeding is disabled for standard production builds
@@ -60,6 +61,7 @@ Use this checklist before launching to production.
 - [ ] Rate limits use shared PostgreSQL buckets; on self-hosted deployments set `TRUSTED_PROXY=1` only when the reverse proxy overwrites `x-real-ip` or `x-forwarded-for`
 - [ ] Admin routes require authorization
 - [ ] Access logs and monitoring are enabled
+- [ ] Vercel Web Analytics is enabled and its API token, project ID, and team ID are configured as server-side environment variables if embedded admin analytics are required
 
 ## 6. Functional QA
 
@@ -75,7 +77,8 @@ Use this checklist before launching to production.
 - [ ] Unverified account checkout is rejected; guest checkout remains available
 - [ ] New email remains pending until the confirmation button is explicitly pressed
 - [ ] Upload scope, image signature and file-size limits tested for avatar and admin product images
-- [ ] Test dashboard reset is disabled in production and cannot delete paid live orders
+- [ ] Dashboard reset and simulated-order actions are absent from the Admin UI and rejected by the production API
+- [ ] Admin order lifecycle moves paid orders to shipped and delivered; pending and failed orders cannot be advanced
 
 ## 7. Operations
 

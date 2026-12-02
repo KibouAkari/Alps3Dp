@@ -580,7 +580,7 @@ export default function AccountPage() {
               <div key={order.id} className="flex flex-wrap items-center justify-between rounded-lg border border-slate-200 bg-white p-3 text-sm">
                 <span className="font-mono font-medium text-slate-800">{formatOrderNumber(order.orderNumber)}</span>
                 <span className="text-slate-500">{order.date}</span>
-                <span>{order.status}</span>
+                <span>{({ PENDING: "Zahlung offen", PAID: "Bestellt", SHIPPED: "Versendet", DELIVERED: "Abgeschlossen", FAILED: "Zahlung fehlgeschlagen", CANCELLED: "Abgebrochen" } as Record<string, string>)[order.status] || order.status}</span>
                 <span className="font-semibold text-neutral-700">{formatChf(order.totalCents)}</span>
               </div>
             ))}
