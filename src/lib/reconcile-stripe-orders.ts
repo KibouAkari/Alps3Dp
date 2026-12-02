@@ -15,13 +15,17 @@ export type StripeReconciliationSummary = {
   unchanged: number;
   errors: number;
   morePending: boolean;
+  nextCursor: string | null;
 };
 
 // Reconcile the newest pending/failed Stripe orders against the matching
 // Stripe environment. Session ID prefixes prevent live keys from being used
 // against test sessions, and a bounded concurrent batch keeps the admin action
 // within serverless execution limits.
-export async function reconcileRecentStripeOrders(adminId: string): Promise<StripeReconciliationSummary> {
+export async function reconcileRecentStripeOrders(
+  adminId: string,
+  cursor?: string,
+): Promise<StripeReconciliationSummary> {
   const empty: StripeReconciliationSummary = {
     checked: 0,
     paid: 0,
@@ -30,6 +34,7 @@ export async function reconcileRecentStripeOrders(adminId: string): Promise<Stri
     unchanged: 0,
     errors: 0,
     morePending: false,
+    nextCursor: null,
   };
 
   const admin = await db.user.findUnique({ where: { id: adminId }, select: { role: true } });
@@ -41,11 +46,22 @@ export async function reconcileRecentStripeOrders(adminId: string): Promise<Stri
 
   const orders = await db.order.findMany({
     where: {
-      paymentProvider: { in: ["stripe", "stripe-test"] },
-      status: { in: ["PENDING", "FAILED"] },
-      paymentReference: { not: null },
+      OR: [
+        {
+          paymentProvider: { in: ["stripe", "stripe-test"] },
+          status: { in: ["PENDING", "FAILED"] },
+          paymentReference: { not: null },
+        },
+        // Backfill historical test orders in every fulfillment status. This
+        // changes classification only and never replays payment side effects.
+        {
+          paymentProvider: "stripe",
+          paymentReference: { startsWith: "cs_test_" },
+        },
+      ],
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     take: 101,
     select: {
       id: true,
@@ -78,7 +94,12 @@ export async function reconcileRecentStripeOrders(adminId: string): Promise<Stri
   });
 
   const candidates = orders.slice(0, 100);
-  const summary = { ...empty, morePending: orders.length > candidates.length };
+  const morePending = orders.length > candidates.length;
+  const summary = {
+    ...empty,
+    morePending,
+    nextCursor: morePending ? candidates.at(-1)?.id ?? null : null,
+  };
   let cursor = 0;
 
   const reconcileOne = async () => {
@@ -100,7 +121,8 @@ export async function reconcileRecentStripeOrders(adminId: string): Promise<Stri
         const classified = await db.order.updateMany({
           where: {
             id: order.id,
-            status: { in: ["PENDING", "FAILED"] },
+            status: order.status,
+            paymentProvider: order.paymentProvider,
             paymentReference,
           },
           data: { paymentProvider: sessionProvider },
@@ -111,6 +133,10 @@ export async function reconcileRecentStripeOrders(adminId: string): Promise<Stri
         }
         if (sessionProvider === "stripe-test") summary.classifiedAsTest += 1;
       }
+
+      // Only open orders need a Stripe status lookup. Historical fulfilled test
+      // orders above are classified without changing status or sending mail.
+      if (order.status !== "PENDING" && order.status !== "FAILED") continue;
 
       // Never send a test Session ID to a live Stripe client or vice versa.
       if (sessionProvider !== activeProvider) {
