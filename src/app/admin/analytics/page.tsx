@@ -94,9 +94,20 @@ export default async function AdminAnalyticsPage() {
                 <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs uppercase tracking-wide text-slate-500">Besucher</p><p className="mt-1 text-2xl font-bold text-slate-900">{webAnalytics.visitors.toLocaleString("de-CH")}</p></div>
               </div>
               <div className="mt-5 grid gap-5 lg:grid-cols-2">
-                <div><h3 className="text-sm font-semibold text-slate-800">Aufrufe pro Tag</h3><div className="mt-3 flex h-32 items-end gap-1" aria-label="Seitenaufrufe pro Tag">
-                  {webAnalytics.daily.map((day) => { const max = Math.max(...webAnalytics.daily.map((entry) => entry.pageviews), 1); return <div key={day.day} title={`${day.day}: ${day.pageviews}`} className="min-w-0 flex-1 rounded-t bg-sky-600" style={{ height: `${Math.max(3, (day.pageviews / max) * 100)}%` }} />; })}
-                </div></div>
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-800">Aufrufe pro Tag</h3>
+                  <div className="mt-3 flex h-32 items-end gap-1" aria-hidden="true">
+                    {webAnalytics.daily.map((day) => { const max = Math.max(...webAnalytics.daily.map((entry) => entry.pageviews), 1); return <div key={day.day} title={`${day.day}: ${day.pageviews}`} className="min-w-0 flex-1 rounded-t bg-sky-600" style={{ height: `${Math.max(3, (day.pageviews / max) * 100)}%` }} />; })}
+                  </div>
+                  <details className="mt-2 text-sm">
+                    <summary className="cursor-pointer">Tageswerte anzeigen</summary>
+                    <table className="mt-2 w-full text-left">
+                      <caption className="sr-only">Seitenaufrufe pro Tag</caption>
+                      <thead><tr><th scope="col">Datum</th><th scope="col">Seitenaufrufe</th></tr></thead>
+                      <tbody>{webAnalytics.daily.map((day) => <tr key={day.day}><th scope="row" className="font-normal">{day.day}</th><td>{day.pageviews}</td></tr>)}</tbody>
+                    </table>
+                  </details>
+                </div>
                 <div><h3 className="text-sm font-semibold text-slate-800">Meistbesuchte Seiten</h3><ul className="mt-2 space-y-2">{webAnalytics.topPages.map((entry) => <li key={entry.label} className="flex justify-between gap-3 text-sm"><span className="truncate text-slate-600">{entry.label}</span><span className="shrink-0 font-medium text-slate-900">{entry.pageviews}</span></li>)}{webAnalytics.topPages.length === 0 && <li className="text-sm text-slate-500">Noch keine Daten.</li>}</ul></div>
                 <div><h3 className="text-sm font-semibold text-slate-800">Herkunft</h3><ul className="mt-2 space-y-2">{webAnalytics.referrers.map((entry) => <li key={entry.label} className="flex justify-between gap-3 text-sm"><span className="truncate text-slate-600">{entry.label}</span><span className="shrink-0 font-medium text-slate-900">{entry.visitors}</span></li>)}</ul></div>
                 <div><h3 className="text-sm font-semibold text-slate-800">Shop-Aktionen</h3><ul className="mt-2 space-y-2">{webAnalytics.events.map((entry) => <li key={entry.label} className="flex justify-between gap-3 text-sm"><span className="truncate text-slate-600">{entry.label}</span><span className="shrink-0 font-medium text-slate-900">{entry.count}</span></li>)}</ul></div>
