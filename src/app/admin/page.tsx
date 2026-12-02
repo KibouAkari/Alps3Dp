@@ -61,12 +61,20 @@ export default async function AdminHomePage() {
     db.order.findMany({
       orderBy: { createdAt: "desc" },
       take: 5,
-      include: {
+      // Select only the values displayed on this page. In particular, avoid
+      // selecting newer optional Order columns when production migrations are
+      // still rolling out; Prisma's default scalar selection would include them.
+      select: {
+        id: true,
+        orderNumber: true,
+        customerName: true,
+        totalCents: true,
+        status: true,
         items: {
-          include: {
-            product: true,
-          },
           take: 1,
+          select: {
+            product: { select: { title: true } },
+          },
         },
       },
     }),
