@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { db } from "@/lib/db";
 import { getStripe } from "@/lib/payments";
+import { stripeProviderFromSecretKey } from "@/lib/stripe-payment-mode";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { createOpaqueToken, hashOpaqueToken } from "@/lib/security";
 import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
@@ -210,7 +211,7 @@ export async function POST(request: Request) {
       subtotalCents,
       shippingCents,
       totalCents,
-      paymentProvider: "stripe",
+      paymentProvider: stripeProviderFromSecretKey(process.env.STRIPE_SECRET_KEY) ?? "stripe",
       paymentMethod: parsed.data.paymentMethod,
       savedPaymentMethodId: !isGuest ? (parsed.data.savedPaymentMethodId || null) : null,
       customerEmail: parsed.data.email,
