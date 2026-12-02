@@ -356,7 +356,7 @@ export function AdminProductsManager() {
               type="number"
               min={0}
               value={shippingCents / 100}
-              onChange={(event) => setShippingCents(Math.max(0, Math.round(Number(event.target.value) * 100)))}
+              onChange={(event) => setShippingCents(Math.max(0, Math.round(Math.round(Number(event.target.value) * 100))))}
               className="field-input mt-1"
             />
           </label>
@@ -551,7 +551,7 @@ export function AdminProductsManager() {
                 type="number"
                 value={form.priceCents / 100}
                 min={1}
-                onChange={(event) => setForm((prev) => ({ ...prev, priceCents: Number(event.target.value) * 100 }))}
+                onChange={(event) => setForm((prev) => ({ ...prev, priceCents: Math.round(Number(event.target.value) * 100) }))}
                 className="field-input"
               />
             </label>
