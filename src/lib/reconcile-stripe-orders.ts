@@ -46,7 +46,7 @@ export async function reconcileRecentStripeOrders(adminId: string): Promise<Stri
       paymentReference: { not: null },
     },
     orderBy: { createdAt: "desc" },
-    take: 100,
+    take: 101,
     select: {
       id: true,
       orderNumber: true,
@@ -77,12 +77,13 @@ export async function reconcileRecentStripeOrders(adminId: string): Promise<Stri
     },
   });
 
-  const summary = { ...empty, morePending: orders.length === 100 };
+  const candidates = orders.slice(0, 100);
+  const summary = { ...empty, morePending: orders.length > candidates.length };
   let cursor = 0;
 
   const reconcileOne = async () => {
-    while (cursor < orders.length) {
-      const order = orders[cursor++];
+    while (cursor < candidates.length) {
+      const order = candidates[cursor++];
       const paymentReference = order.paymentReference;
       if (!paymentReference) {
         summary.unchanged += 1;
@@ -212,6 +213,6 @@ export async function reconcileRecentStripeOrders(adminId: string): Promise<Stri
     }
   };
 
-  await Promise.all(Array.from({ length: Math.min(5, orders.length) }, () => reconcileOne()));
+  await Promise.all(Array.from({ length: Math.min(5, candidates.length) }, () => reconcileOne()));
   return summary;
 }
