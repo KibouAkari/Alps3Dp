@@ -26,6 +26,7 @@
 
 - Keep authentication working if the app deploys before the `RateLimitBucket` migration. The limiter logs the missing table and temporarily uses per-instance limits until PostgreSQL migrations are applied.
 - Limit login and session queries to the fields they use, avoiding unnecessary reads of password hashes and additive account columns.
+- Keep the account profile readable if deployment precedes the `pendingEmail` column migration; email-change actions continue to require the database migration.
 
 ## Unreleased · Separate account, support and order mail senders (25 November 2026)
 
