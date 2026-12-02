@@ -4,7 +4,8 @@
 
 - Fix the Monitoring server error by selecting only required order fields. Reconcile orders in resumable batches of 100 against the matching Stripe environment, store payment time from Stripe, classify legacy test sessions across all order statuses, and report test, unlinked, expired, failed-check, and paid orders separately. Revenue and delivery actions exclude test session IDs even before the classification pass.
 
-- Upload product images directly to Vercel Blob with short-lived server-issued tokens and post-upload image-signature checks, avoiding Vercel Function request-size limits while preserving admin authorization.
+- Upload product images directly to Vercel Blob with short-lived server-issued tokens and post-upload image-signature checks, avoiding Vercel Function request-size limits while preserving admin authorization. Allow Blob endpoints in the browser CSP, derive upload extensions from the resolved image type, and re-verify Blob bytes before product records can reference them.
+- Normalize CHF prices, sale prices and shipping values to integer cents in the product form. Prevent Stripe test orders from clearing a guest browser cart.
 - Add embedded Vercel Web Analytics metrics for pageviews, visitors, daily traffic, popular pages, referrers, and shop events. Analytics credentials remain server-side; custom events contain no customer or order identifiers.
 - Count product-page visits through a client-side Vercel event rather than writing analytics during server page rendering, so route caching does not suppress counts.
 - Add admin order tracking from paid to shipped to delivered, with conditional status transitions and localized customer status labels. Revenue reporting now uses verified `paidAt` data so delivered orders remain included.
