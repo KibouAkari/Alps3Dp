@@ -17,10 +17,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
 
   const order = await db.order.findUnique({
     where: { id: orderId },
-    select: { id: true, status: true, paymentProvider: true },
+    select: { id: true, status: true, paymentProvider: true, paymentReference: true },
   });
   if (!order) return NextResponse.json({ error: "Bestellung nicht gefunden." }, { status: 404 });
-  if (order.paymentProvider !== "stripe") {
+  if (order.paymentProvider !== "stripe" || order.paymentReference?.startsWith("cs_test_")) {
     return NextResponse.json({ error: "Testbestellungen können nicht als versendet markiert werden." }, { status: 409 });
   }
 
@@ -34,7 +34,12 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
   let updated;
   try {
     updated = await db.order.updateMany({
-      where: { id: order.id, status: order.status, paymentProvider: "stripe" },
+      where: {
+        id: order.id,
+        status: order.status,
+        paymentProvider: "stripe",
+        OR: [{ paymentReference: null }, { paymentReference: { not: { startsWith: "cs_test_" } } }],
+      },
       data: { status: parsed.data.status },
     });
   } catch (error) {
