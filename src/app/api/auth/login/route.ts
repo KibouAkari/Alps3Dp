@@ -56,7 +56,21 @@ export async function POST(request: Request) {
     );
   }
 
-  const user = await db.user.findUnique({ where: { email } });
+  const user = await db.user.findUnique({
+    where: { email },
+    select: {
+      id: true,
+      avatarUrl: true,
+      username: true,
+      firstName: true,
+      lastName: true,
+      salutation: true,
+      email: true,
+      role: true,
+      emailVerifiedAt: true,
+      passwordHash: true,
+    },
+  });
 
   const passwordMatches = user
     ? await verifyPassword(parsed.data.password, user.passwordHash)

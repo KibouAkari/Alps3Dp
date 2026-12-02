@@ -13,6 +13,11 @@
 - Upgrade Next.js to 16.4.6 and Nodemailer to 10.6.1, remove the unused Vercel CLI dependency, and update linting for Next.js 16.
 - Validation performed with TypeScript, ESLint, mail-flow tests and a production build. Production database migration and live Stripe/mail behavior still require a backed-up deployment environment.
 
+## Unreleased · Admin sign-in rollout recovery (2 December 2026)
+
+- Keep authentication working if the app deploys before the `RateLimitBucket` migration. The limiter logs the missing table and temporarily uses per-instance limits until PostgreSQL migrations are applied.
+- Limit login and session queries to the fields they use, avoiding unnecessary reads of password hashes and additive account columns.
+
 ## Unreleased · Separate account, support and order mail senders (25 November 2026)
 
 - Split transactional `From` addresses by purpose: account/welcome/security notifications use `MAIL_FROM_ACCOUNT` (info@ default), contact enquiries and acknowledgements use `MAIL_FROM_SUPPORT` (info@ default), and paid-order/customer and operator notifications use `MAIL_FROM_ORDER` (order@ default). The legacy `MAIL_FROM` is an order-only fallback.

@@ -88,7 +88,20 @@ export async function getSessionUserFromToken(rawToken?: string | null): Promise
       expiresAt: { gt: new Date() },
     },
     include: {
-      user: true,
+      user: {
+        // Avoid fetching password hashes and keep session lookup compatible
+        // with production databases while additive account migrations deploy.
+        select: {
+          id: true,
+          avatarUrl: true,
+          username: true,
+          firstName: true,
+          lastName: true,
+          salutation: true,
+          email: true,
+          role: true,
+        },
+      },
     },
   });
 
