@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { mapProduct } from "@/lib/product-mapper";
+import { areValidProductImageUrls } from "@/lib/product-image-validation";
 import { makeSlug } from "@/lib/security";
 import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
@@ -106,6 +107,9 @@ export async function POST(request: Request) {
   }
 
   const data = parsed.data;
+  if (!(await areValidProductImageUrls(data.images))) {
+    return NextResponse.json({ error: "Mindestens ein Produktbild ist nicht verfügbar oder kein unterstütztes Bild." }, { status: 400 });
+  }
   const baseSlug = makeSlug(data.title);
   const slug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
 
