@@ -63,7 +63,7 @@ async function authorizeUpload(request: Request, scope: "product" | "avatar") {
   const rateLimit = await checkRateLimit({
     namespace: `upload-${scope}`,
     identifier: user.id,
-    limit: scope === "avatar" ? 5 : 20,
+    limit: scope === "avatar" ? 5 : 36,
     windowMs: 60 * 60 * 1000,
   });
   return rateLimit.limited ? null : user;
@@ -175,7 +175,7 @@ export async function POST(request: Request) {
   const rateLimit = await checkRateLimit({
     namespace: `upload-${scope}`,
     identifier: user.id,
-    limit: scope === "avatar" ? 5 : 20,
+    limit: scope === "avatar" ? 5 : 36,
     windowMs: 60 * 60 * 1000,
   });
   if (rateLimit.limited) {
