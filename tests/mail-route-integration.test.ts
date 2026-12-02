@@ -508,6 +508,7 @@ test("Signed Stripe paid event sends customer and both operator emails, replay i
   messages.length=0;
   order={
     id:"test-order-123",status:"PENDING",totalCents:4990,orderNumber:123,
+    paymentProvider:"stripe",paymentReference:null,
     customerEmail:"buyer@example.test",customerName:"Lara",
     subtotalCents:4990,shippingCents:0,paymentMethod:"CARD",
     createdAt:new Date("2026-11-25T10:00:00Z"),userId:users[0].id,
