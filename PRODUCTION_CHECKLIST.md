@@ -77,7 +77,7 @@ Use this checklist before launching to production.
 - [ ] Unverified account checkout is rejected; guest checkout remains available
 - [ ] New email remains pending until the confirmation button is explicitly pressed
 - [ ] Upload scope, image signature and file-size limits tested for avatar and admin product images
-- [ ] Test dashboard reset is disabled in production and cannot delete paid live orders
+- [ ] Dashboard reset and simulated-order actions are absent from the Admin UI and rejected by the production API
 - [ ] Admin order lifecycle moves paid orders to shipped and delivered; pending and failed orders cannot be advanced
 
 ## 7. Operations
