@@ -109,13 +109,13 @@ export async function POST(request: Request) {
           );
           const prefix = payload.success && payload.data.scope === "product" ? "products/" : "avatars/";
           const declaredType = blob.contentType;
-          const declaredExtension = Object.entries(imageTypes).find(([, type]) => type === declaredType)?.[0];
+          const extension = blob.pathname.slice(blob.pathname.lastIndexOf(".")).toLowerCase();
           const blobUrl = new URL(blob.url);
           if (
             !payload.success ||
             !blob.pathname.startsWith(prefix) ||
-            !declaredExtension ||
-            blob.pathname.slice(blob.pathname.lastIndexOf(".")).toLowerCase() !== declaredExtension ||
+            !Object.hasOwn(imageTypes, extension) ||
+            imageTypes[extension as keyof typeof imageTypes] !== declaredType ||
             blobUrl.protocol !== "https:" ||
             !blobUrl.hostname.endsWith(".blob.vercel-storage.com")
           ) {
@@ -131,10 +131,9 @@ export async function POST(request: Request) {
           const bytes = Buffer.from(await response.arrayBuffer());
           const detected = detectImageType(bytes);
           if (
-            bytes.length > 8 * 1024 * 1024 ||
+            bytes.length > (payload.data.scope === "avatar" ? 3 : 8) * 1024 * 1024 ||
             !detected ||
-            detected.contentType !== declaredType ||
-            detected.extension !== declaredExtension
+            detected.contentType !== declaredType
           ) {
             await del(blob.url);
             throw new Error("Dateiinhalt stimmt nicht mit dem erlaubten Bildtyp überein.");
