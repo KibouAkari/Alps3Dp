@@ -52,7 +52,7 @@ export async function POST(request: Request) {
 
       const existingOrder = await db.order.findUnique({
         where: { id: orderId },
-        select: { id: true, totalCents: true },
+        select: { id: true, totalCents: true, paymentReference: true },
       });
 
       if (!existingOrder) {
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ received: true, ignored: "currency-mismatch" });
       }
 
-      if (typeof session.amount_total === "number" && session.amount_total !== existingOrder.totalCents) {
+      if (session.amount_total !== existingOrder.totalCents) {
         console.error("[webhook:payment:amount-mismatch]", {
           orderId,
           sessionId: session.id,
@@ -73,6 +73,15 @@ export async function POST(request: Request) {
           receivedCents: session.amount_total,
         });
         return NextResponse.json({ received: true, ignored: "amount-mismatch" });
+      }
+
+      if (existingOrder.paymentReference && existingOrder.paymentReference !== session.id) {
+        console.error("[webhook:payment:session-mismatch]", {
+          orderId,
+          expectedSessionId: existingOrder.paymentReference,
+          receivedSessionId: session.id,
+        });
+        return NextResponse.json({ received: true, ignored: "session-mismatch" });
       }
 
       // Conditioning the update on the current status makes this handler safe
@@ -84,6 +93,7 @@ export async function POST(request: Request) {
             status: {
               in: ["PENDING", "FAILED"],
             },
+            OR: [{ paymentReference: null }, { paymentReference: session.id }],
           },
           data: {
             status: "PAID",
@@ -163,7 +173,11 @@ export async function POST(request: Request) {
 
     if (orderId) {
       await db.order.updateMany({
-        where: { id: orderId, status: "PENDING" },
+        where: {
+          id: orderId,
+          status: "PENDING",
+          OR: [{ paymentReference: null }, { paymentReference: session.id }],
+        },
         data: { status: "FAILED", paymentProvider: sessionProvider },
       });
     }
