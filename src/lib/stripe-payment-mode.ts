@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+
 export type StripePaymentProvider = "stripe" | "stripe-test";
 
 export function stripeProviderFromSecretKey(
@@ -16,3 +18,14 @@ export function stripeProviderFromCheckoutSessionId(
   if (sessionId?.startsWith("cs_test_")) return "stripe-test";
   return null;
 }
+
+
+// Session IDs are the reliable source for excluding legacy test checkouts
+// before the admin reconciliation has backfilled their paymentProvider.
+export const liveStripeOrderFilter: Prisma.OrderWhereInput = {
+  paymentProvider: "stripe",
+  OR: [
+    { paymentReference: null },
+    { paymentReference: { not: { startsWith: "cs_test_" } } },
+  ],
+};
