@@ -9,6 +9,7 @@ import { formatChf } from "@/lib/data";
 import { db } from "@/lib/db";
 import { formatOrderNumber } from "@/lib/order-number";
 import { getSessionUser } from "@/lib/session";
+import { liveStripeOrderFilter } from "@/lib/stripe-payment-mode";
 
 export const dynamic = "force-dynamic";
 
@@ -41,26 +42,27 @@ export default async function AdminHomePage() {
   const [paid30Days, paidOrderCount, pendingOrderCount, unlinkedPendingCount, inProductionCount, shippedOrderCount, deliveredOrdersRaw, productsCount, latestOrdersRaw] = await Promise.all([
     db.order.aggregate({
       where: {
-        paymentProvider: "stripe",
+        ...liveStripeOrderFilter,
         paidAt: { gte: thirtyDaysAgo },
       },
       _sum: { totalCents: true },
     }),
-    db.order.count({ where: { paidAt: { not: null }, paymentProvider: "stripe" } }),
-    db.order.count({ where: { status: "PENDING", paymentProvider: "stripe", paymentReference: { not: null } } }),
-    db.order.count({ where: { status: "PENDING", paymentProvider: "stripe", paymentReference: null } }),
-    db.order.count({ where: { status: "PAID", paymentProvider: "stripe" } }),
-    db.order.count({ where: { status: "SHIPPED", paymentProvider: "stripe" } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, paidAt: { not: null } } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, status: "PENDING", paymentReference: { not: null } } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, status: "PENDING", paymentReference: null } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, status: "PAID" } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, status: "SHIPPED" } }),
     // Cast the enum to text so the dashboard still renders if the app deploys
     // before PostgreSQL receives the migration that adds DELIVERED.
     db.$queryRaw<Array<{ count: number }>>`
       SELECT COUNT(*)::int AS count
       FROM "Order"
       WHERE "status"::text = 'DELIVERED' AND "paymentProvider" = 'stripe'
+        AND ("paymentReference" IS NULL OR "paymentReference" NOT LIKE 'cs_test_%')
     `,
     db.product.count({ where: { deletedAt: null } }),
     db.order.findMany({
-      where: { paymentProvider: "stripe" },
+      where: { ...liveStripeOrderFilter },
       orderBy: { createdAt: "desc" },
       take: 5,
       // Select only the values displayed on this page. In particular, avoid
