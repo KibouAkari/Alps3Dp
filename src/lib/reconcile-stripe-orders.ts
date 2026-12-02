@@ -168,7 +168,7 @@ export async function reconcileRecentStripeOrders(adminId: string): Promise<Stri
                 paymentReference: checkout.id,
               },
             });
-            if (result.count && order.userId) {
+            if (result.count && order.userId && sessionProvider === "stripe") {
               await removeOrderedItemsFromCart(tx, order.userId, order.items);
             }
             return result;
@@ -180,6 +180,7 @@ export async function reconcileRecentStripeOrders(adminId: string): Promise<Stri
           }
 
           summary.paid += 1;
+          if (sessionProvider === "stripe-test") continue;
           try {
             await sendOrderEmailsForOrder(order);
           } catch (error) {
