@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased · Admin analytics and order lifecycle (2 December 2026)
+
+- Add embedded Vercel Web Analytics metrics for pageviews, visitors, daily traffic, popular pages, referrers, and shop events. Analytics credentials remain server-side; custom events contain no customer or order identifiers.
+- Add admin order tracking from paid to shipped to delivered, with conditional status transitions and localized customer status labels. Revenue reporting now uses verified `paidAt` data so delivered orders remain included.
+- Add a database migration for the `DELIVERED` status. Apply `npx prisma migrate deploy` before using delivery completion in a deployed database.
+- Remove simulated mail orders, Stripe test checkout creation, and dashboard reset actions from Admin. Keep only the read-only Stripe overview and explicit Stripe payment reconciliation.
+- Add Vercel Analytics environment setup and order lifecycle notes to the README.
+
 ## Unreleased · Checkout, privacy and security hardening (29 November 2026)
 
 - Treat the catalog as made to order: remove stock tracking from the storefront, product editor and database schema. Aggregate guest cart quantities, cap each product at 20 units, and validate checkout totals.

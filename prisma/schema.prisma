@@ -236,6 +236,7 @@ enum OrderStatus {
   PAID
   FAILED
   SHIPPED
+  DELIVERED
   CANCELLED
 }
 

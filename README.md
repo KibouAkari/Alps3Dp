@@ -13,7 +13,7 @@ The main goal of this repository is to provide a clean foundation for a real onl
 | Storefront | Product browsing, responsive filters, ranked live search suggestions, detail pages, and cart actions |
 | Checkout | Guest and account checkout with secure Stripe card payment |
 | Orders | Persistent order records, Stripe webhook confirmation, and email follow-up |
-| Admin | Product management, Stripe visibility, and controlled test utilities |
+| Admin | Product management, Vercel traffic analytics, Stripe visibility, and order delivery tracking |
 | Stack | Next.js, React, TypeScript, Prisma, PostgreSQL, Stripe, Tailwind |
 
 ## Built With
@@ -36,7 +36,7 @@ The app will be available at `http://localhost:3000`.
 
 Checkout is available to signed-in customers and to anonymous guests: guests keep their cart in the browser (`src/lib/guest-cart.ts`) and provide shipping details directly at checkout, while signed-in customers can reuse saved addresses. Payment is accepted securely through Stripe Checkout by credit or debit card; there is no manual invoice option.
 
-Checkout sessions are created server-side in `src/app/api/checkout/route.ts`. Payment completion is accepted only after Stripe webhook verification in `src/app/api/webhooks/payment/route.ts`, which checks the paid amount and currency before marking an order as paid. Account carts are cleared by the verified webhook for only the products in that order; guest carts are cleared after the success page confirms that the order is paid. Cancelled sessions are left to expire through Stripe unless the signed-in customer owns the order. Revenue reports count paid Stripe orders (including orders later marked shipped), and do not mix in failed, pending, or test orders.
+Checkout sessions are created server-side in `src/app/api/checkout/route.ts`. Payment completion is accepted only after Stripe webhook verification in `src/app/api/webhooks/payment/route.ts`, which checks the paid amount and currency before marking an order as paid. Account carts are cleared by the verified webhook for only the products in that order; guest carts are cleared after the success page confirms that the order is paid. Cancelled sessions are left to expire through Stripe unless the signed-in customer owns the order. Orders move from `PENDING` to `PAID`, then an admin can mark them `SHIPPED` and `DELIVERED`. Revenue reports use the verified `paidAt` timestamp and exclude failed, pending, and test orders.
 
 Products are made to order. The storefront and admin product editor do not track stock quantities. Order lines are bounded to 20 units per product, and guest checkout aggregates duplicate product lines before creating an order. Guest orders have no linked account; their order and contact details are retained directly on the order record.
 
@@ -49,6 +49,10 @@ Email delivery is handled in `src/lib/mail.ts` using Resend (preferred with `RES
 **Shop notifications:** Customer order confirmations go to the purchasing customer. Every paid-order notification and submitted contact enquiry is also independently sent to the designated shop manager, **`Alp.Kasemi@alps3Dp.ch`**, even if `ADMIN_ORDER_EMAIL` or `MAIL_SUPPORT_EMAIL` is unset or different. Distinct configured operations/support mailboxes receive their own copies; duplicate addresses are suppressed. When no separate support mailbox is configured, the manager is also the default support contact. Failure of an optional support copy is logged without making a successfully received manager enquiry appear unsent to the customer. Password reset and verification links are **never copied** to the manager.
 
 See [Mail setup](docs/MAIL_SETUP.md) for DNS, verified sender addresses, provider diagnostics, safe delivery tests and current reliability limitations.
+
+## Admin Analytics
+
+Vercel Web Analytics is shown in `/admin/analytics` when server-side API credentials are configured. Add `VERCEL_ANALYTICS_TOKEN`, `VERCEL_ANALYTICS_PROJECT_ID`, and `VERCEL_ANALYTICS_TEAM_ID` to the Vercel Production environment, then redeploy. Keep the token server-side and grant only the project access needed to query analytics. The dashboard summarizes pageviews, visitors, daily traffic, popular pages, referrers, and custom events; it does not send order IDs, customer data, or other personal information in custom events. If these values are absent, the page links to Vercel Analytics and explains the missing setup.
 
 ## Email verification and delivery
 
@@ -64,7 +68,7 @@ Alps3Dp includes database-backed rate limiting, input validation, role checks fo
 
 For production rollout, secrets must stay in Vercel environment settings and never be committed to Git. Database migrations should be run intentionally, and deployment builds should not silently seed production data.
 
-The repository now includes a baseline migration and hardening migrations. For a new database, run `npx prisma migrate deploy`. Existing deployments that were created with `db push` and have no migration history must first take a backup, compare the live schema with the old baseline, and mark `20261129180000_init` as applied using `npx prisma migrate resolve --applied 20261129180000_init`; then run `npx prisma migrate deploy` to apply the hardening migrations. The hardening migrations make guest order ownership optional, remove unused stock tracking, normalize duplicate usernames while retaining the earliest account name, and create the shared rate-limit table. Legacy guest placeholder accounts are preserved for manual review; do not delete accounts based on an email pattern alone. Review the target database and backup before applying migrations.
+The repository includes a baseline and incremental migrations. For a new database, run `npx prisma migrate deploy`. Existing deployments created with `db push` and no migration history must first be backed up, compared with the baseline, and carefully baselined as described in `PRODUCTION_CHECKLIST.md`; then run `npx prisma migrate deploy`. The latest migration adds the `DELIVERED` order status. Apply it before enabling delivery status changes in production. Legacy guest placeholder accounts are preserved for manual review; do not delete accounts based on an email pattern alone.
 
 A practical release checklist is available in `PRODUCTION_CHECKLIST.md`.
 

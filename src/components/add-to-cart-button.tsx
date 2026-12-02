@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { track } from "@vercel/analytics";
 
 import { addToGuestCart } from "@/lib/guest-cart";
 import { parseJsonSafely } from "@/lib/fetch-json";
@@ -31,6 +32,7 @@ export function AddToCartButton({ productId }: AddToCartButtonProps) {
             if (response.status === 401) {
               // Not logged in – store in guest cart (localStorage)
               addToGuestCart(productId, 1);
+              track("add_to_cart");
               setMessage("Zum Warenkorb hinzugefügt.");
               return;
             }
@@ -40,6 +42,7 @@ export function AddToCartButton({ productId }: AddToCartButtonProps) {
               return;
             }
             setMessage("Zum Warenkorb hinzugefügt.");
+            track("add_to_cart");
             window.dispatchEvent(new Event("cart:updated"));
           } finally {
             setLoading(false);

@@ -1,0 +1,40 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+
+import { requireAdminFromRequest } from "@/lib/admin-auth";
+import { db } from "@/lib/db";
+
+const schema = z.object({ status: z.enum(["SHIPPED", "DELIVERED"]) });
+
+export async function PATCH(request: Request, context: { params: Promise<{ orderId: string }> }) {
+  const admin = await requireAdminFromRequest(request);
+  if (!admin) return NextResponse.json({ error: "Nicht autorisiert." }, { status: 401 });
+
+  const { orderId } = await context.params;
+  const body = await request.json().catch(() => null);
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ error: "Ungültiger Bestellstatus." }, { status: 400 });
+
+  const order = await db.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, status: true },
+  });
+  if (!order) return NextResponse.json({ error: "Bestellung nicht gefunden." }, { status: 404 });
+
+  const allowed =
+    (order.status === "PAID" && parsed.data.status === "SHIPPED") ||
+    (order.status === "SHIPPED" && parsed.data.status === "DELIVERED");
+  if (!allowed) {
+    return NextResponse.json({ error: "Dieser Statuswechsel ist für die Bestellung nicht erlaubt." }, { status: 409 });
+  }
+
+  const updated = await db.order.updateMany({
+    where: { id: order.id, status: order.status },
+    data: { status: parsed.data.status },
+  });
+  if (updated.count !== 1) {
+    return NextResponse.json({ error: "Die Bestellung wurde zwischenzeitlich geändert. Bitte aktualisieren." }, { status: 409 });
+  }
+
+  return NextResponse.json({ success: true, status: parsed.data.status });
+}

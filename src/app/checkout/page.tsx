@@ -5,6 +5,7 @@
 // On submit it posts to /api/checkout, which either confirms an invoice-free
 // order or returns a Stripe Checkout URL to redirect to.
 import { useEffect, useMemo, useState } from "react";
+import { track } from "@vercel/analytics";
 
 import { formatChf } from "@/lib/data";
 import { parseJsonSafely } from "@/lib/fetch-json";
@@ -195,6 +196,7 @@ export default function CheckoutPage() {
               }
 
             if (data.checkoutUrl) {
+              track("checkout_started");
               if (!isGuest) {
                 if (saveAddress && !selectedAddressId) {
                   await fetch("/api/account/addresses", {
