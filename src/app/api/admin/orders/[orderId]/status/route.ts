@@ -17,9 +17,12 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
 
   const order = await db.order.findUnique({
     where: { id: orderId },
-    select: { id: true, status: true },
+    select: { id: true, status: true, paymentProvider: true },
   });
   if (!order) return NextResponse.json({ error: "Bestellung nicht gefunden." }, { status: 404 });
+  if (order.paymentProvider !== "stripe") {
+    return NextResponse.json({ error: "Testbestellungen können nicht als versendet markiert werden." }, { status: 409 });
+  }
 
   const allowed =
     (order.status === "PAID" && parsed.data.status === "SHIPPED") ||
@@ -31,7 +34,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
   let updated;
   try {
     updated = await db.order.updateMany({
-      where: { id: order.id, status: order.status },
+      where: { id: order.id, status: order.status, paymentProvider: "stripe" },
       data: { status: parsed.data.status },
     });
   } catch (error) {
