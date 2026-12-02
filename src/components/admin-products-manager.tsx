@@ -610,7 +610,8 @@ export function AdminProductsManager() {
           <button
             type="button"
             onClick={() => setForm({ ...defaultForm, category: categoryList[0] || "" })}
-            className="btn-outline press rounded-lg px-4 py-2 text-sm"
+            disabled={isUploading}
+            className="btn-outline press rounded-lg px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
           >
             Zurücksetzen
           </button>
@@ -654,6 +655,7 @@ export function AdminProductsManager() {
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
+                      disabled={isUploading}
                       onClick={() =>
                         setForm({
                           id: product.id,
