@@ -35,10 +35,12 @@ export async function GET(request: Request) {
     }
   };
 
-  const [pendingOrders, paidOrders, latestPaidOrder] = await Promise.all([
-    db.order.count({ where: { status: "PENDING" } }),
-    db.order.count({ where: { paidAt: { not: null } } }),
-    db.order.findFirst({ where: { paidAt: { not: null } }, orderBy: { paidAt: "desc" }, select: { paidAt: true } }),
+  const [pendingOrders, unlinkedPendingOrders, testOrders, paidOrders, latestPaidOrder] = await Promise.all([
+    db.order.count({ where: { status: "PENDING", paymentProvider: "stripe", paymentReference: { not: null } } }),
+    db.order.count({ where: { status: "PENDING", paymentProvider: "stripe", paymentReference: null } }),
+    db.order.count({ where: { paymentProvider: "stripe-test" } }),
+    db.order.count({ where: { paidAt: { not: null }, paymentProvider: "stripe" } }),
+    db.order.findFirst({ where: { paidAt: { not: null }, paymentProvider: "stripe" }, orderBy: { paidAt: "desc" }, select: { paidAt: true } }),
   ]);
 
   if (!stripe) {
@@ -50,6 +52,8 @@ export async function GET(request: Request) {
       webhookSecretConfigured,
       paymentSummary: {
         pendingOrders,
+        unlinkedPendingOrders,
+        testOrders,
         paidOrders,
         latestPaidAt: latestPaidOrder?.paidAt || null,
       },
@@ -112,6 +116,8 @@ export async function GET(request: Request) {
       cardCapabilityStatus: account.capabilities?.card_payments || "unknown",
       paymentSummary: {
         pendingOrders,
+        unlinkedPendingOrders,
+        testOrders,
         paidOrders,
         latestPaidAt: latestPaidOrder?.paidAt || null,
       },
@@ -142,6 +148,8 @@ export async function GET(request: Request) {
       message: "Stripe ist konfiguriert, aber die Account-Daten konnten nicht geladen werden.",
       paymentSummary: {
         pendingOrders,
+        unlinkedPendingOrders,
+        testOrders,
         paidOrders,
         latestPaidAt: latestPaidOrder?.paidAt || null,
       },
