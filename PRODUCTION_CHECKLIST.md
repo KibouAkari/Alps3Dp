@@ -15,7 +15,7 @@ Use this checklist before launching to production.
 - [ ] Migration plan is reviewed
 - [ ] Production migrations are executed intentionally
 - [ ] Existing databases without migration history are backed up, baselined at `20261129180000_init`, then updated with `prisma migrate deploy` (including the guest-checkout cart identifier migration)
-- [ ] Apply `prisma migrate deploy` to add the `DELIVERED` order status before using admin delivery completion
+- [ ] Apply all pending migrations with `prisma migrate deploy` before using delivery completion or creating new products; the latest migration also removes a leftover legacy `Product.stock` column that can block product inserts
 - [ ] The hardening migration is reviewed for username normalization, removal of legacy guest users and stock column, and optional guest order ownership
 - [ ] `RateLimitBucket` exists before deploying routes that call the database-backed limiter
 - [ ] Seeding is disabled for standard production builds
@@ -61,7 +61,7 @@ Use this checklist before launching to production.
 - [ ] Rate limits use shared PostgreSQL buckets; on self-hosted deployments set `TRUSTED_PROXY=1` only when the reverse proxy overwrites `x-real-ip` or `x-forwarded-for`
 - [ ] Admin routes require authorization
 - [ ] Access logs and monitoring are enabled
-- [ ] Vercel Web Analytics is enabled and its API token, project ID, and team ID are configured as server-side environment variables if embedded admin analytics are required
+- [ ] Confirm Vercel Web Analytics is enabled; use the link in Admin → Analytics for full site traffic and referrers
 
 ## 6. Functional QA
 

@@ -23,7 +23,7 @@ const colors: Record<string, string> = {
   PAID: "bg-blue-50 text-blue-800",
   SHIPPED: "bg-violet-50 text-violet-800",
   DELIVERED: "bg-emerald-50 text-emerald-800",
-  FAILED: "bg-rose-50 text-rose-800",
+  FAILED: "border border-red-400 bg-red-100 font-semibold text-red-950",
   CANCELLED: "bg-slate-100 text-slate-600",
 };
 

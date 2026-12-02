@@ -21,14 +21,14 @@ const statusColors: Record<string, string> = {
   PENDING: "status-pill-hidden",
   SHIPPED: "status-pill-visible",
   DELIVERED: "status-pill-visible",
-  FAILED: "status-pill-hidden",
+  FAILED: "border border-red-400 bg-red-100 font-semibold text-red-950",
   CANCELLED: "status-pill-hidden",
 };
 
 const statusLabels: Record<string, string> = {
   PAID: "Bezahlt",
   PENDING: "Offen",
-  FAILED: "Fehlgeschlagen",
+  FAILED: "Zahlung fehlgeschlagen",
   CANCELLED: "Abgebrochen",
   SHIPPED: "Versendet",
   DELIVERED: "Abgeschlossen",

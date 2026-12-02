@@ -96,7 +96,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
 
   return (
     <div className="space-y-8 fade-in-up">
-      <ProductViewTracker />
+      <ProductViewTracker productId={product.id} />
       <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
         <ProductImageGallery images={product.images} title={product.title} />
 
