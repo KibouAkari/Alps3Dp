@@ -24,7 +24,8 @@ const productSchema = z.object({
           message: "Ungültige Bildquelle.",
         })
     )
-    .min(1),
+    .min(1)
+    .max(12),
   isHidden: z.boolean().optional(),
 }).superRefine((data, context) => {
   if (data.salePriceCents != null && data.salePriceCents >= data.priceCents) {
