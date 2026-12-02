@@ -17,6 +17,7 @@ export function AdminOpsTools() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [reconcileCursor, setReconcileCursor] = useState<string | null>(null);
 
   const loadOverview = async () => {
     setLoading(true);
@@ -42,7 +43,10 @@ export function AdminOpsTools() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ action: "reconcile-stripe-orders" }),
+        body: JSON.stringify({
+          action: "reconcile-stripe-orders",
+          ...(reconcileCursor ? { cursor: reconcileCursor } : {}),
+        }),
       });
       const data = await parseJsonSafely(response);
       if (!response.ok) throw new Error((data.error as string | undefined) || "Zahlungsstatus konnte nicht abgeglichen werden.");
@@ -54,9 +58,11 @@ export function AdminOpsTools() {
         unchanged?: number;
         errors?: number;
         morePending?: boolean;
+        nextCursor?: string | null;
       };
+      setReconcileCursor(result.morePending ? result.nextCursor ?? null : null);
       setMessage(
-        `${result.paid ?? 0} bezahlt · ${result.expired ?? 0} abgelaufen · ${result.classifiedAsTest ?? 0} als Test erkannt · ${result.checked ?? 0} geprüft${result.morePending ? " · weitere offen" : ""}`,
+        `${result.paid ?? 0} bezahlt · ${result.expired ?? 0} abgelaufen · ${result.classifiedAsTest ?? 0} als Test erkannt · ${result.errors ?? 0} ungeprüft · ${result.checked ?? 0} geprüft${result.morePending ? " · nächste 100 verfügbar" : ""}`,
       );
       await loadOverview();
     } catch (caught) {
@@ -78,7 +84,7 @@ export function AdminOpsTools() {
             Übersicht laden
           </button>
           <button type="button" onClick={reconcile} disabled={loading} className="rounded-lg bg-neutral-900 px-3 py-2 text-xs font-semibold text-white hover:bg-neutral-700 disabled:opacity-50">
-            {loading ? "Bitte warten…" : "Zahlungen abgleichen"}
+            {loading ? "Bitte warten…" : reconcileCursor ? "Nächste 100 prüfen" : "Zahlungen abgleichen"}
           </button>
         </div>
       </div>
