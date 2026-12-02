@@ -129,6 +129,10 @@ export function AdminProductsManager() {
     setError(null);
     try {
       const uploadedUrls: string[] = [];
+      const keepUploadedUrl = (url: string) => {
+        uploadedUrls.push(url);
+        setForm((prev) => ({ ...prev, images: [...prev.images, url] }));
+      };
       if (process.env.NODE_ENV === "production") {
         for (const file of accepted) {
           const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
@@ -146,7 +150,7 @@ export function AdminProductsManager() {
             contentType,
             multipart: file.size > 4 * 1024 * 1024,
           });
-          uploadedUrls.push(blob.url);
+          keepUploadedUrl(blob.url);
         }
       } else {
         const payload = new FormData();
@@ -159,12 +163,14 @@ export function AdminProductsManager() {
         });
         const data = await parseJsonSafely(response);
         if (!response.ok) throw new Error((data.error as string | undefined) || "Upload fehlgeschlagen.");
-        uploadedUrls.push(...((data.urls as string[] | undefined) || []));
+        ((data.urls as string[] | undefined) || []).forEach(keepUploadedUrl);
       }
 
-      setForm((prev) => ({ ...prev, images: [...prev.images, ...uploadedUrls] }));
       setMessage(`${uploadedUrls.length} Bild(er) hochgeladen.`);
     } catch (err) {
+      if (uploadedUrls.length > 0) {
+        setMessage(`${uploadedUrls.length} Bild(er) wurden erfolgreich hochgeladen und bleiben erhalten.`);
+      }
       setError(err instanceof Error ? err.message : "Upload fehlgeschlagen.");
     } finally {
       setIsUploading(false);
