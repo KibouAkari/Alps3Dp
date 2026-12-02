@@ -104,6 +104,10 @@ export function AdminProductsManager() {
   }, []);
 
   const addFiles = async (files: FileList | File[] | null) => {
+    if (isUploading) {
+      setError("Ein Bild-Upload läuft bereits.");
+      return;
+    }
     if (!files || files.length === 0) {
       return;
     }
@@ -178,6 +182,10 @@ export function AdminProductsManager() {
   };
 
   const saveProduct = async () => {
+    if (isUploading) {
+      setError("Bitte warte, bis der Bild-Upload abgeschlossen ist.");
+      return;
+    }
     setError(null);
     setMessage(null);
 
@@ -453,6 +461,7 @@ export function AdminProductsManager() {
                   Bilddateien auswählen
                   <input
                     type="file"
+                    disabled={isUploading}
                     accept="image/*"
                     multiple
                     className="hidden"
@@ -593,7 +602,8 @@ export function AdminProductsManager() {
           <button
             type="button"
             onClick={saveProduct}
-            className="press rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-neutral-700"
+            disabled={isUploading}
+            className="press rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {form.id ? "Änderungen speichern" : "Produkt speichern"}
           </button>
