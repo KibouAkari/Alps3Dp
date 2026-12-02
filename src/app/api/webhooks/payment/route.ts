@@ -5,6 +5,7 @@ import { removeOrderedItemsFromCart } from "@/lib/cart-cleanup";
 import { db } from "@/lib/db";
 import { sendOrderEmailsForOrder } from "@/lib/mail";
 import { getStripe } from "@/lib/payments";
+import { stripeProviderFromCheckoutSessionId } from "@/lib/stripe-payment-mode";
 
 // Stripe's source of truth for payment outcomes. This is the only place an
 // order is marked PAID — the checkout route only ever creates it as PENDING.
@@ -35,6 +36,11 @@ export async function POST(request: Request) {
 
   if (event.type === "checkout.session.completed") {
     const session = event.data.object as Stripe.Checkout.Session;
+    const sessionProvider = stripeProviderFromCheckoutSessionId(session.id);
+    if (!sessionProvider || (sessionProvider === "stripe") !== event.livemode || session.livemode !== event.livemode) {
+      console.error("[webhook:payment:mode-mismatch]", { sessionId: session.id });
+      return NextResponse.json({ received: true, ignored: "mode-mismatch" });
+    }
     const orderId = session.metadata?.orderId || session.client_reference_id;
 
     if (orderId) {
@@ -81,7 +87,8 @@ export async function POST(request: Request) {
           },
           data: {
             status: "PAID",
-            paidAt: new Date(),
+            paidAt: new Date(event.created * 1000),
+            paymentProvider: sessionProvider,
             paymentReference: session.id,
           },
         });
@@ -123,12 +130,17 @@ export async function POST(request: Request) {
 
   if (event.type === "checkout.session.expired") {
     const session = event.data.object as Stripe.Checkout.Session;
+    const sessionProvider = stripeProviderFromCheckoutSessionId(session.id);
+    if (!sessionProvider || (sessionProvider === "stripe") !== event.livemode || session.livemode !== event.livemode) {
+      console.error("[webhook:payment:mode-mismatch]", { sessionId: session.id });
+      return NextResponse.json({ received: true, ignored: "mode-mismatch" });
+    }
     const orderId = session.metadata?.orderId || session.client_reference_id;
 
     if (orderId) {
       await db.order.updateMany({
         where: { id: orderId, status: "PENDING" },
-        data: { status: "FAILED" },
+        data: { status: "FAILED", paymentProvider: sessionProvider },
       });
     }
   }
