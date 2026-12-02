@@ -9,7 +9,7 @@ type Overview = {
   dashboardUrl: string;
   message?: string;
   mode?: "live" | "test";
-  paymentSummary?: { pendingOrders: number; paidOrders: number; latestPaidAt: string | null };
+  paymentSummary?: { pendingOrders: number; unlinkedPendingOrders: number; testOrders: number; paidOrders: number; latestPaidAt: string | null };
 };
 
 export function AdminOpsTools() {
@@ -46,7 +46,18 @@ export function AdminOpsTools() {
       });
       const data = await parseJsonSafely(response);
       if (!response.ok) throw new Error((data.error as string | undefined) || "Zahlungsstatus konnte nicht abgeglichen werden.");
-      setMessage(`${data.reconciled || 0} Bestellungen mit Stripe abgeglichen.`);
+      const result = data.reconciled as {
+        checked?: number;
+        paid?: number;
+        expired?: number;
+        classifiedAsTest?: number;
+        unchanged?: number;
+        errors?: number;
+        morePending?: boolean;
+      };
+      setMessage(
+        `${result.paid ?? 0} bezahlt · ${result.expired ?? 0} abgelaufen · ${result.classifiedAsTest ?? 0} als Test erkannt · ${result.checked ?? 0} geprüft${result.morePending ? " · weitere offen" : ""}`,
+      );
       await loadOverview();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Zahlungsstatus konnte nicht abgeglichen werden.");
@@ -77,7 +88,7 @@ export function AdminOpsTools() {
         <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
           <p className="font-medium text-slate-900">Stripe {overview.configured ? `aktiv (${overview.mode || "Modus unbekannt"})` : "nicht konfiguriert"}</p>
           {overview.message && <p className="mt-1 text-slate-600">{overview.message}</p>}
-          <p className="mt-2 text-slate-600">{overview.paymentSummary?.paidOrders ?? 0} bezahlt · {overview.paymentSummary?.pendingOrders ?? 0} Zahlung offen</p>
+          <p className="mt-2 text-slate-600">{overview.paymentSummary?.paidOrders ?? 0} bezahlt · {overview.paymentSummary?.pendingOrders ?? 0} Live-Zahlungen offen · {overview.paymentSummary?.testOrders ?? 0} Testbestellungen · {overview.paymentSummary?.unlinkedPendingOrders ?? 0} ohne Stripe-Sitzung</p>
           <a className="mt-2 inline-block text-slate-700 underline" href={overview.dashboardUrl} target="_blank" rel="noreferrer">Stripe Dashboard öffnen</a>
         </div>
       )}
