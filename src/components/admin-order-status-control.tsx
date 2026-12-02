@@ -8,15 +8,18 @@ import { parseJsonSafely } from "@/lib/fetch-json";
 export function AdminOrderStatusControl({
   orderId,
   status,
+  isTest,
 }: {
   orderId: string;
   status: string;
+  isTest: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nextStatus = status === "PAID" ? "SHIPPED" : status === "SHIPPED" ? "DELIVERED" : null;
 
+  if (isTest) return <span className="text-xs text-slate-400">Keine Aktion für Testbestellungen</span>;
   if (!nextStatus) return <span className="text-xs text-slate-400">Keine Aktion</span>;
 
   const label = nextStatus === "SHIPPED" ? "Als versendet markieren" : "Als angekommen markieren";
