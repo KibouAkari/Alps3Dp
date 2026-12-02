@@ -18,7 +18,16 @@ export default async function AdminAnalyticsPage() {
 
   const [paidOrdersRaw, webAnalytics] = await Promise.all([db.order.findMany({
     where: { paymentProvider: "stripe", paidAt: { not: null } },
-    include: { items: { include: { product: true } } },
+    select: {
+      totalCents: true,
+      items: {
+        select: {
+          productId: true,
+          quantity: true,
+          product: { select: { title: true } },
+        },
+      },
+    },
   }), getVercelAnalytics(30)]);
   const paidOrders = paidOrdersRaw as Array<{
     totalCents: number;
