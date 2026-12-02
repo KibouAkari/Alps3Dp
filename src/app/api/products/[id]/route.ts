@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { mapProduct } from "@/lib/product-mapper";
+import { areValidProductImageUrls } from "@/lib/product-image-validation";
 import { makeSlug } from "@/lib/security";
 import { getSessionTokenFromRequest, getSessionUserFromToken } from "@/lib/session";
 
@@ -50,6 +51,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const { id } = await params;
   const data = parsed.data;
+  if (!(await areValidProductImageUrls(data.images))) {
+    return NextResponse.json({ error: "Mindestens ein Produktbild ist nicht verfügbar oder kein unterstütztes Bild." }, { status: 400 });
+  }
 
   try {
     let categoryId: string | null = null;
