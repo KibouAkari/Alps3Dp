@@ -52,7 +52,7 @@ export async function POST(request: Request) {
 
       const existingOrder = await db.order.findUnique({
         where: { id: orderId },
-        select: { id: true, totalCents: true, paymentReference: true },
+        select: { id: true, totalCents: true, paymentReference: true, paymentProvider: true },
       });
 
       if (!existingOrder) {
