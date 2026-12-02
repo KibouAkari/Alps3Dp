@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { AddToCartButton } from "@/components/add-to-cart-button";
 import { BuyNowButton } from "@/components/buy-now-button";
 import { ProductImageGallery } from "@/components/product-image-gallery";
+import { ProductViewTracker } from "@/components/product-view-tracker";
 import { SafeImage } from "@/components/safe-image";
 import { formatChf, getDisplayPriceCents } from "@/lib/data";
 import { db } from "@/lib/db";
@@ -42,14 +43,6 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
   });
 
   const product = dbProduct && !dbProduct.deletedAt && !dbProduct.isHidden ? mapProduct(dbProduct) : null;
-
-  if (product) {
-    // Fire-and-forget click tracking for the Monitoring & Analytics page —
-    // never let a tracking failure block rendering the product page.
-    db.product.update({ where: { id: product.id }, data: { clicks: { increment: 1 } } }).catch((error: unknown) => {
-      console.error("[product:clicks]", error);
-    });
-  }
 
   if (!product) {
     notFound();
@@ -103,6 +96,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
 
   return (
     <div className="space-y-8 fade-in-up">
+      <ProductViewTracker />
       <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
         <ProductImageGallery images={product.images} title={product.title} />
 

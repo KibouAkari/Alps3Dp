@@ -40,25 +40,15 @@ export default async function AdminAnalyticsPage() {
   const topBySales = Array.from(productSalesMap.values())
     .sort((a, b) => b.sold - a.sold)
     .slice(0, 4);
-
-  const [clicksProductsRaw, clickTotals] = await Promise.all([
-    db.product.findMany({
-      where: { isHidden: false, deletedAt: null },
-      select: { id: true, title: true, clicks: true },
-      orderBy: { clicks: "desc" },
-      take: 4,
-    }),
-    db.product.aggregate({
-      where: { isHidden: false, deletedAt: null },
-      _sum: { clicks: true },
-    }),
-  ]);
-  const clicksProducts = clicksProductsRaw as Array<{ id: string; title: string; clicks: number }>;
-
-  const topByClicks = clicksProducts.map((entry) => ({ title: entry.title, clicks: entry.clicks }));
+  const productViews = webAnalytics.configured
+    ? webAnalytics.events.find((event) => event.label === "product_view")?.count ?? 0
+    : null;
+  const topProductPages = webAnalytics.configured
+    ? webAnalytics.topPages.filter((entry) => entry.label.startsWith("/products/")).slice(0, 4)
+    : [];
 
   const maxSales = Math.max(...topBySales.map((product) => product.sold), 1);
-  const maxClicks = Math.max(...topByClicks.map((product: { clicks: number }) => product.clicks), 1);
+  const maxPageViews = Math.max(...topProductPages.map((page) => page.pageviews), 1);
 
   return (
     <AdminGuard>
@@ -83,8 +73,8 @@ export default async function AdminAnalyticsPage() {
             <p className="mt-1 text-2xl font-bold text-slate-900">{soldUnits}</p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-sm text-slate-500">Produktklicks</p>
-            <p className="mt-1 text-2xl font-bold text-slate-900">{clickTotals._sum.clicks || 0}</p>
+            <p className="text-sm text-slate-500">Produktseitenaufrufe</p>
+            <p className="mt-1 text-2xl font-bold text-slate-900">{productViews === null ? "–" : productViews.toLocaleString("de-CH")}</p>
           </div>
         </div>
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -136,19 +126,19 @@ export default async function AdminAnalyticsPage() {
             </div>
           </section>
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-lg font-semibold text-slate-900">Top Produkte nach Klicks</h2>
+            <h2 className="text-lg font-semibold text-slate-900">Meistbesuchte Produktseiten</h2>
             <div className="mt-4 space-y-4">
-              {topByClicks.length === 0 && <p className="text-sm text-slate-500">Noch keine Daten vorhanden.</p>}
-              {topByClicks.map((product: { title: string; clicks: number }) => (
-                <div key={product.title} className="rounded-lg border border-slate-200 bg-white p-3">
+              {topProductPages.length === 0 && <p className="text-sm text-slate-500">{webAnalytics.configured ? "Noch keine Daten vorhanden." : "Vercel Analytics muss dafür eingerichtet sein."}</p>}
+              {topProductPages.map((page) => (
+                <div key={page.label} className="rounded-lg border border-slate-200 bg-white p-3">
                   <div className="mb-2 flex items-center justify-between">
-                    <p className="font-medium text-slate-900">{product.title}</p>
-                    <p className="text-sm text-slate-500">{product.clicks}</p>
+                    <p className="font-medium text-slate-900">{page.label}</p>
+                    <p className="text-sm text-slate-500">{page.pageviews}</p>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-slate-100">
                     <div
                       className="h-full rounded-full bg-emerald-500 transition-all duration-700"
-                      style={{ width: `${(product.clicks / maxClicks) * 100}%` }}
+                      style={{ width: `${(page.pageviews / maxPageViews) * 100}%` }}
                     />
                   </div>
                 </div>

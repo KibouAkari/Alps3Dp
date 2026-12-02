@@ -52,7 +52,7 @@ See [Mail setup](docs/MAIL_SETUP.md) for DNS, verified sender addresses, provide
 
 ## Admin Analytics
 
-Vercel Web Analytics is shown in `/admin/analytics` when server-side API credentials are configured. Add `VERCEL_ANALYTICS_TOKEN`, `VERCEL_ANALYTICS_PROJECT_ID`, and `VERCEL_ANALYTICS_TEAM_ID` to the Vercel Production environment, then redeploy. Keep the token server-side and grant only the project access needed to query analytics. The dashboard summarizes pageviews, visitors, daily traffic, popular pages, referrers, and custom events; it does not send order IDs, customer data, or other personal information in custom events. If these values are absent, the page links to Vercel Analytics and explains the missing setup.
+Vercel Web Analytics is shown in `/admin/analytics` when server-side API credentials are configured. Add `VERCEL_ANALYTICS_TOKEN`, `VERCEL_ANALYTICS_PROJECT_ID`, and `VERCEL_ANALYTICS_TEAM_ID` to the Vercel Production environment, then redeploy. Keep the token server-side and grant only the project access needed to query analytics. The dashboard summarizes pageviews, visitors, daily traffic, popular pages, referrers, and custom events including product-page views, add-to-cart actions, and checkout starts. These custom events contain no order IDs, customer data, or other personal information. If these values are absent, the page links to Vercel Analytics and explains the missing setup.
 
 ## Email verification and delivery
 
