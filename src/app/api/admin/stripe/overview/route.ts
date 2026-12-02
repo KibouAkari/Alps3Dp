@@ -4,6 +4,7 @@ import { requireAdminFromRequest } from "@/lib/admin-auth";
 import { getAppBaseUrl, getConfiguredAppBaseUrl, getRequestBaseUrl } from "@/lib/app-url";
 import { db } from "@/lib/db";
 import { getStripe } from "@/lib/payments";
+import { liveStripeOrderFilter } from "@/lib/stripe-payment-mode";
 
 // Read-only dashboard summary for admins: whether Stripe is configured, plus
 // a quick snapshot of recent orders. No secrets are ever included in the response.
@@ -36,11 +37,11 @@ export async function GET(request: Request) {
   };
 
   const [pendingOrders, unlinkedPendingOrders, testOrders, paidOrders, latestPaidOrder] = await Promise.all([
-    db.order.count({ where: { status: "PENDING", paymentProvider: "stripe", paymentReference: { not: null } } }),
-    db.order.count({ where: { status: "PENDING", paymentProvider: "stripe", paymentReference: null } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, status: "PENDING", paymentReference: { not: null } } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, status: "PENDING", paymentReference: null } }),
     db.order.count({ where: { paymentProvider: "stripe-test" } }),
-    db.order.count({ where: { paidAt: { not: null }, paymentProvider: "stripe" } }),
-    db.order.findFirst({ where: { paidAt: { not: null }, paymentProvider: "stripe" }, orderBy: { paidAt: "desc" }, select: { paidAt: true } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, paidAt: { not: null } } }),
+    db.order.findFirst({ where: { ...liveStripeOrderFilter, paidAt: { not: null } }, orderBy: { paidAt: "desc" }, select: { paidAt: true } }),
   ]);
 
   if (!stripe) {
