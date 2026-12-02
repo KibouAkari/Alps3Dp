@@ -20,7 +20,7 @@ export default async function SuccessPage({ searchParams }: { searchParams: Prom
     <PaymentResult
       variant={variant}
       orderId={order ? orderId : undefined}
-      guestCartId={!order?.userId ? order?.guestCartId || undefined : undefined}
+      guestCartId={!order?.userId && !isTestOrder ? order?.guestCartId || undefined : undefined}
       orderedItems={order?.items || []}
     />
   );
