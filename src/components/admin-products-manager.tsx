@@ -543,7 +543,7 @@ export function AdminProductsManager() {
         </div>
 
         <div className="field-box p-4">
-          <p className="mb-3 text-sm font-semibold text-[var(--fg)]">3. Preis, Lager & Sichtbarkeit</p>
+          <p className="mb-3 text-sm font-semibold text-[var(--fg)]">3. Preis & Sichtbarkeit</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="space-y-1 text-sm text-[var(--muted)]">
               <span>Preis (CHF)</span>
