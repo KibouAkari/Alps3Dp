@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
@@ -114,32 +115,57 @@ export async function POST(request: Request) {
   const baseSlug = makeSlug(data.title);
   const slug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
 
-  let categoryId: string | undefined;
-  const categoryName = data.category?.trim();
-  if (categoryName) {
-    const category = await db.category.upsert({
-      where: { slug: makeSlug(categoryName) },
-      create: { name: categoryName, slug: makeSlug(categoryName) },
-      update: { name: categoryName },
+  try {
+    const created = await db.$transaction(async (tx) => {
+      let categoryId: string | undefined;
+      const categoryName = data.category?.trim();
+      if (categoryName) {
+        const category = await tx.category.upsert({
+          where: { slug: makeSlug(categoryName) },
+          create: { name: categoryName, slug: makeSlug(categoryName) },
+          update: { name: categoryName },
+        });
+        categoryId = category.id;
+      }
+
+      return tx.product.create({
+        data: {
+          slug,
+          title: data.title,
+          description: data.description,
+          categoryId,
+          priceCents: data.priceCents,
+          salePriceCents: data.salePriceCents ?? null,
+          isHidden: data.isHidden ?? false,
+          images: {
+            create: data.images.map((url, index) => ({ url, sortOrder: index })),
+          },
+        },
+        include: { images: true, category: true },
+      });
     });
-    categoryId = category.id;
+
+    return NextResponse.json({ product: mapProduct(created) }, { status: 201 });
+  } catch (error) {
+    console.error("[products:create] Product creation failed", {
+      code: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
+      errorType: error instanceof Error ? error.name : "unknown",
+    });
+
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ error: "Produkt konnte wegen eines Namenskonflikts nicht angelegt werden. Bitte erneut speichern." }, { status: 409 });
+    }
+
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      ["P2021", "P2022", "P2011", "P2012"].includes(error.code)
+    ) {
+      return NextResponse.json(
+        { error: "Die Produktdatenbank ist nicht auf dem aktuellen Stand. Bitte wende die ausstehenden Prisma-Migrationen an." },
+        { status: 503 },
+      );
+    }
+
+    return NextResponse.json({ error: "Produkt konnte nicht gespeichert werden. Bitte prüfe die Serverprotokolle." }, { status: 500 });
   }
-
-  const created = await db.product.create({
-    data: {
-      slug,
-      title: data.title,
-      description: data.description,
-      categoryId,
-      priceCents: data.priceCents,
-      salePriceCents: data.salePriceCents ?? null,
-      isHidden: data.isHidden ?? false,
-      images: {
-        create: data.images.map((url, index) => ({ url, sortOrder: index })),
-      },
-    },
-    include: { images: true, category: true },
-  });
-
-  return NextResponse.json({ product: mapProduct(created) }, { status: 201 });
 }
