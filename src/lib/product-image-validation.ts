@@ -1,3 +1,6 @@
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
+
 const MAX_PRODUCT_IMAGE_BYTES = 8 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
@@ -33,6 +36,25 @@ function detectedImageType(bytes: Uint8Array): string | null {
     bytes[5] === 0x61
   ) return "image/gif";
   return null;
+}
+
+async function isVerifiedLocalImage(image: string): Promise<boolean> {
+  if (!/^\/(?:images|uploads)\/[a-zA-Z0-9._/-]+\.(?:jpe?g|png|webp|gif)$/i.test(image) || image.includes("..")) {
+    return false;
+  }
+
+  const publicRoot = path.resolve(process.cwd(), "public");
+  const filePath = path.resolve(publicRoot, image.slice(1));
+  if (!filePath.startsWith(publicRoot + path.sep)) return false;
+
+  try {
+    const fileStat = await stat(filePath);
+    if (!fileStat.isFile() || fileStat.size === 0 || fileStat.size > MAX_PRODUCT_IMAGE_BYTES) return false;
+    const bytes = await readFile(filePath);
+    return Boolean(detectedImageType(bytes));
+  } catch {
+    return false;
+  }
 }
 
 async function isVerifiedBlobImage(url: URL): Promise<boolean> {
@@ -86,7 +108,7 @@ async function isVerifiedBlobImage(url: URL): Promise<boolean> {
 }
 
 async function isValidProductImageUrl(image: string): Promise<boolean> {
-  if (/^\/uploads\/[a-zA-Z0-9._/-]+\.(?:jpe?g|png|webp|gif)$/i.test(image) && !image.includes("..")) return true;
+  if (image.startsWith("/") && await isVerifiedLocalImage(image)) return true;
 
   let url: URL;
   try {
@@ -107,11 +129,20 @@ async function isValidProductImageUrl(image: string): Promise<boolean> {
   return url.hostname.endsWith(".blob.vercel-storage.com") && isVerifiedBlobImage(url);
 }
 
-export async function areValidProductImageUrls(images: string[]): Promise<boolean> {
+export async function areValidProductImageUrls(
+  images: string[],
+  unchangedExistingUrls: string[] = [],
+): Promise<boolean> {
+  const existingUrls = new Set(unchangedExistingUrls);
   // Bound parallel reads so a product with many large images stays within
-  // serverless memory and execution limits.
+  // serverless memory and execution limits. Preserve a product's exact legacy
+  // image URLs when an admin changes unrelated product details.
   for (let index = 0; index < images.length; index += 3) {
-    const results = await Promise.all(images.slice(index, index + 3).map(isValidProductImageUrl));
+    const results = await Promise.all(
+      images.slice(index, index + 3).map((image) =>
+        existingUrls.has(image) ? true : isValidProductImageUrl(image)
+      ),
+    );
     if (results.some((valid) => !valid)) return false;
   }
   return true;
