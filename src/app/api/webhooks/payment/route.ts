@@ -102,7 +102,7 @@ export async function POST(request: Request) {
             status: {
               in: ["PENDING", "FAILED"],
             },
-            OR: [{ paymentReference: null }, { paymentReference: session.id }],
+            OR: [{ paymentReference: session.id }, { paymentReference: null, paymentProvider: sessionProvider }],
           },
           data: {
             status: "PAID",
@@ -185,7 +185,7 @@ export async function POST(request: Request) {
         where: {
           id: orderId,
           status: "PENDING",
-          OR: [{ paymentReference: null }, { paymentReference: session.id }],
+          OR: [{ paymentReference: session.id }, { paymentReference: null, paymentProvider: sessionProvider }],
         },
         data: { status: "FAILED", paymentProvider: sessionProvider },
       });
