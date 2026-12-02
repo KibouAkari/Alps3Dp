@@ -18,7 +18,7 @@ The main goal of this repository is to provide a clean foundation for a real onl
 
 ## Built With
 
-Alps3Dp uses Next.js 15 with the App Router, React 19, and TypeScript. Data is managed with Prisma and PostgreSQL. Payments are handled through Stripe Checkout and webhook events. Transactional emails are sent via SMTP or Resend, depending on your environment. Styling is implemented with Tailwind CSS, and deployment is prepared for Vercel.
+Alps3Dp uses Next.js 16 with the App Router, React 19, and TypeScript. Data is managed with Prisma and PostgreSQL. Payments are handled through Stripe Checkout and webhook events. Transactional emails are sent via SMTP or Resend, depending on your environment. Styling is implemented with Tailwind CSS, and deployment is prepared for Vercel.
 
 ## How The System Is Structured
 
@@ -52,7 +52,7 @@ See [Mail setup](docs/MAIL_SETUP.md) for DNS, verified sender addresses, provide
 
 ## Admin Analytics
 
-Vercel Web Analytics is shown in `/admin/analytics` when server-side API credentials are configured. Add `VERCEL_ANALYTICS_TOKEN`, `VERCEL_ANALYTICS_PROJECT_ID`, and `VERCEL_ANALYTICS_TEAM_ID` to the Vercel Production environment, then redeploy. Keep the token server-side and grant only the project access needed to query analytics. The dashboard summarizes pageviews, visitors, daily traffic, popular pages, referrers, and custom events including product-page views, add-to-cart actions, and checkout starts. These custom events contain no order IDs, customer data, or other personal information. Revenue includes only verified live Stripe orders with a payment timestamp. The admin Stripe reconciliation checks recent orders against their recorded Checkout Sessions, distinguishes `cs_live_` from `cs_test_` sessions, marks paid sessions using Stripe's payment time, and closes expired sessions. It does not mark unverified orders as paid. If these values are absent, the page links to Vercel Analytics and explains the missing setup.
+Vercel Web Analytics is shown in `/admin/analytics` when server-side API credentials are configured. Add `VERCEL_ANALYTICS_TOKEN`, `VERCEL_ANALYTICS_PROJECT_ID`, and `VERCEL_ANALYTICS_TEAM_ID` to the Vercel Production environment, then redeploy. Keep the token server-side and grant only the project access needed to query analytics. The dashboard summarizes pageviews, visitors, daily traffic, popular pages, referrers, and custom events including product-page views, add-to-cart actions, and checkout starts. These custom events contain no order IDs, customer data, or other personal information. Revenue includes only verified live Stripe orders with a payment timestamp. The admin Stripe reconciliation checks orders in resumable batches of 100 against their recorded Checkout Sessions, distinguishes `cs_live_` from `cs_test_` sessions, classifies legacy test payments without replaying mail or cart side effects, marks paid sessions using Stripe's payment time, and closes expired sessions. Failed or unverified checks are shown explicitly. It does not mark unverified orders as paid. If these values are absent, the page links to Vercel Analytics and explains the missing setup.
 
 ## Email verification and delivery
 
@@ -64,7 +64,7 @@ See [mail configuration](docs/MAIL_SETUP.md), [verification report](docs/MAIL_VE
 
 ## Production Readiness
 
-Alps3Dp includes database-backed rate limiting, input validation, role checks for admin routes, and Stripe webhook signature verification. If the `RateLimitBucket` migration is not yet present during rollout, authentication temporarily uses process-local rate limits and logs an error; apply migrations promptly to restore cross-instance limits. Checkout requires verified email for signed-in customers and validates available products, bounded quantities, totals and saved addresses. Uploads accept only authenticated product or avatar image scopes and derive storage extensions from detected file content. Email-change requests preserve the current address until the new address is verified. Production errors returned to browsers are sanitized.
+Alps3Dp includes database-backed rate limiting, input validation, role checks for admin routes, and Stripe webhook signature verification. If the `RateLimitBucket` migration is not yet present during rollout, authentication temporarily uses process-local rate limits and logs an error; apply migrations promptly to restore cross-instance limits. Checkout requires verified email for signed-in customers and validates available products, bounded quantities, totals and saved addresses. Product images upload directly to Vercel Blob using short-lived server-issued client tokens, so large images do not pass through Vercel Function request limits. Tokens are issued only for authenticated product or avatar uploads; completed files are checked against their actual image signatures. Set `BLOB_READ_WRITE_TOKEN` for the Vercel environments that should accept uploads. Email-change requests preserve the current address until the new address is verified. Production errors returned to browsers are sanitized.
 
 For production rollout, secrets must stay in Vercel environment settings and never be committed to Git. Database migrations should be run intentionally, and deployment builds should not silently seed production data.
 
