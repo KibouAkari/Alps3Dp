@@ -52,7 +52,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const { id } = await params;
   const data = parsed.data;
-  if (!(await areValidProductImageUrls(data.images))) {
+  const existingProduct = await db.product.findUnique({
+    where: { id },
+    select: { images: { select: { url: true } } },
+  });
+  if (!existingProduct) {
+    return NextResponse.json({ error: "Produkt wurde nicht gefunden." }, { status: 404 });
+  }
+  if (!(await areValidProductImageUrls(data.images, existingProduct.images.map((image) => image.url)))) {
     return NextResponse.json({ error: "Mindestens ein Produktbild ist nicht verfügbar oder kein unterstütztes Bild." }, { status: 400 });
   }
 
