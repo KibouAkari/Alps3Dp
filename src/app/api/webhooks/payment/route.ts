@@ -99,16 +99,34 @@ export async function POST(request: Request) {
 
         const order = await tx.order.findUnique({
           where: { id: orderId },
-          include: {
+          select: {
+            id: true,
+            orderNumber: true,
+            userId: true,
+            customerEmail: true,
+            customerName: true,
+            totalCents: true,
+            subtotalCents: true,
+            shippingCents: true,
+            paymentMethod: true,
+            createdAt: true,
+            shippingAddress1: true,
+            shippingAddress2: true,
+            shippingZip: true,
+            shippingCity: true,
+            shippingCountry: true,
             items: {
-              include: {
-                product: true,
+              select: {
+                productId: true,
+                quantity: true,
+                unitCents: true,
+                product: { select: { title: true } },
               },
             },
           },
         });
 
-        if (order?.userId) {
+        if (sessionProvider === "stripe" && order?.userId) {
           await removeOrderedItemsFromCart(tx, order.userId, order.items);
         }
         return order;
@@ -116,6 +134,12 @@ export async function POST(request: Request) {
 
       if (!order) {
         return NextResponse.json({ received: true, deduplicated: true });
+      }
+
+      // Test-mode payments are retained and labeled for QA, but must never
+      // consume a live cart or send production order mail.
+      if (sessionProvider === "stripe-test") {
+        return NextResponse.json({ received: true, testOrder: true });
       }
 
       // Order is already marked PAID above; a mail failure must not make
