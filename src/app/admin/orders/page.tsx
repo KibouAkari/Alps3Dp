@@ -91,10 +91,10 @@ export default async function AdminOrdersPage() {
                     <td className="px-4 py-4 font-medium text-slate-800">{formatChf(order.totalCents)}</td>
                     <td className="px-4 py-4">
                       <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${colors[order.status] || "bg-slate-100 text-slate-600"}`}>
-                        {labels[order.status] || order.status}
+                        {order.paymentProvider.includes("test") && order.status === "PAID" ? "Testzahlung" : labels[order.status] || order.status}
                       </span>
                     </td>
-                    <td className="px-4 py-4"><AdminOrderStatusControl orderId={order.id} status={order.status} /></td>
+                    <td className="px-4 py-4"><AdminOrderStatusControl orderId={order.id} status={order.status} isTest={order.paymentProvider.includes("test")} /></td>
                   </tr>
                 ))}
               </tbody>
