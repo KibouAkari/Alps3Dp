@@ -39,7 +39,14 @@ export async function GET(request: Request) {
   const [pendingOrders, unlinkedPendingOrders, testOrders, paidOrders, latestPaidOrder] = await Promise.all([
     db.order.count({ where: { ...liveStripeOrderFilter, status: "PENDING", paymentReference: { not: null } } }),
     db.order.count({ where: { ...liveStripeOrderFilter, status: "PENDING", paymentReference: null } }),
-    db.order.count({ where: { paymentProvider: "stripe-test" } }),
+    db.order.count({
+      where: {
+        OR: [
+          { paymentProvider: "stripe-test" },
+          { paymentProvider: "stripe", paymentReference: { startsWith: "cs_test_" } },
+        ],
+      },
+    }),
     db.order.count({ where: { ...liveStripeOrderFilter, paidAt: { not: null } } }),
     db.order.findFirst({ where: { ...liveStripeOrderFilter, paidAt: { not: null } }, orderBy: { paidAt: "desc" }, select: { paidAt: true } }),
   ]);
