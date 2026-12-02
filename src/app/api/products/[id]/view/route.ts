@@ -28,11 +28,16 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return NextResponse.json({ recorded: false }, { status: 429, headers: { "Cache-Control": "no-store" } });
   }
 
-  const updated = await db.product.updateMany({
-    where: { id, isHidden: false, deletedAt: null },
-    data: { clicks: { increment: 1 } },
-  });
-  if (updated.count !== 1) {
+  // Use raw SQL so Prisma's @updatedAt hook does not treat a page view as a
+  // content edit and change sitemap metadata/order.
+  const updated = await db.$executeRaw`
+    UPDATE "Product"
+    SET "clicks" = "clicks" + 1
+    WHERE "id" = ${id}
+      AND "isHidden" = false
+      AND "deletedAt" IS NULL
+  `;
+  if (updated !== 1) {
     return NextResponse.json({ recorded: false }, { status: 404, headers: { "Cache-Control": "no-store" } });
   }
 
