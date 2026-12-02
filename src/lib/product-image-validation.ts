@@ -85,28 +85,34 @@ async function isVerifiedBlobImage(url: URL): Promise<boolean> {
   }
 }
 
-export async function areValidProductImageUrls(images: string[]): Promise<boolean> {
-  for (const image of images) {
-    if (/^\/uploads\/[a-zA-Z0-9._/-]+\.(?:jpe?g|png|webp|gif)$/i.test(image) && !image.includes("..")) continue;
+async function isValidProductImageUrl(image: string): Promise<boolean> {
+  if (/^\/uploads\/[a-zA-Z0-9._/-]+\.(?:jpe?g|png|webp|gif)$/i.test(image) && !image.includes("..")) return true;
 
-    let url: URL;
-    try {
-      url = new URL(image);
-    } catch {
-      return false;
-    }
-
-    if (
-      url.protocol !== "https:" ||
-      url.username ||
-      url.password ||
-      url.port ||
-      url.search.length > 2000
-    ) return false;
-
-    if (url.hostname === "images.unsplash.com" || url.hostname === "images.pexels.com") continue;
-    if (url.hostname.endsWith(".blob.vercel-storage.com") && await isVerifiedBlobImage(url)) continue;
+  let url: URL;
+  try {
+    url = new URL(image);
+  } catch {
     return false;
+  }
+
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.port ||
+    url.search.length > 2000
+  ) return false;
+
+  if (url.hostname === "images.unsplash.com" || url.hostname === "images.pexels.com") return true;
+  return url.hostname.endsWith(".blob.vercel-storage.com") && isVerifiedBlobImage(url);
+}
+
+export async function areValidProductImageUrls(images: string[]): Promise<boolean> {
+  // Bound parallel reads so a product with many large images stays within
+  // serverless memory and execution limits.
+  for (let index = 0; index < images.length; index += 3) {
+    const results = await Promise.all(images.slice(index, index + 3).map(isValidProductImageUrl));
+    if (results.some((valid) => !valid)) return false;
   }
   return true;
 }
