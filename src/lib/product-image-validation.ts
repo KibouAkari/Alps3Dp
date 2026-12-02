@@ -87,7 +87,7 @@ async function isVerifiedBlobImage(url: URL): Promise<boolean> {
 
 export async function areValidProductImageUrls(images: string[]): Promise<boolean> {
   for (const image of images) {
-    if (/^\/uploads\/[a-zA-Z0-9._/-]+$/.test(image) && !image.includes("..")) continue;
+    if (/^\/uploads\/[a-zA-Z0-9._/-]+\.(?:jpe?g|png|webp|gif)$/i.test(image) && !image.includes("..")) continue;
 
     let url: URL;
     try {
