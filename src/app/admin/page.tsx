@@ -9,6 +9,7 @@ import { formatChf } from "@/lib/data";
 import { db } from "@/lib/db";
 import { formatOrderNumber } from "@/lib/order-number";
 import { getSessionUser } from "@/lib/session";
+import { liveStripeOrderFilter } from "@/lib/stripe-payment-mode";
 
 export const dynamic = "force-dynamic";
 
@@ -38,27 +39,30 @@ export default async function AdminHomePage() {
   if (!user || user.role !== "ADMIN") return <AdminGuard>{null}</AdminGuard>;
 
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const [paid30Days, paidOrderCount, pendingOrderCount, inProductionCount, shippedOrderCount, deliveredOrdersRaw, productsCount, latestOrdersRaw] = await Promise.all([
+  const [paid30Days, paidOrderCount, pendingOrderCount, unlinkedPendingCount, inProductionCount, shippedOrderCount, deliveredOrdersRaw, productsCount, latestOrdersRaw] = await Promise.all([
     db.order.aggregate({
       where: {
-        paymentProvider: "stripe",
+        ...liveStripeOrderFilter,
         paidAt: { gte: thirtyDaysAgo },
       },
       _sum: { totalCents: true },
     }),
-    db.order.count({ where: { paidAt: { not: null }, paymentProvider: "stripe" } }),
-    db.order.count({ where: { status: "PENDING", paymentProvider: "stripe" } }),
-    db.order.count({ where: { status: "PAID", paymentProvider: "stripe" } }),
-    db.order.count({ where: { status: "SHIPPED", paymentProvider: "stripe" } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, paidAt: { not: null } } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, status: "PENDING", paymentReference: { not: null } } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, status: "PENDING", paymentReference: null } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, status: "PAID" } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, status: "SHIPPED" } }),
     // Cast the enum to text so the dashboard still renders if the app deploys
     // before PostgreSQL receives the migration that adds DELIVERED.
     db.$queryRaw<Array<{ count: number }>>`
       SELECT COUNT(*)::int AS count
       FROM "Order"
       WHERE "status"::text = 'DELIVERED' AND "paymentProvider" = 'stripe'
+        AND ("paymentReference" IS NULL OR "paymentReference" NOT LIKE 'cs_test_%')
     `,
     db.product.count({ where: { deletedAt: null } }),
     db.order.findMany({
+      where: { ...liveStripeOrderFilter },
       orderBy: { createdAt: "desc" },
       take: 5,
       // Select only the values displayed on this page. In particular, avoid
@@ -82,7 +86,8 @@ export default async function AdminHomePage() {
 
   const stats = [
     { label: "Umsatz (30 Tage)", value: formatChf(paid30Days._sum.totalCents || 0), change: "Bezahlte Stripe-Bestellungen" },
-    { label: "Zahlung offen", value: String(pendingOrderCount), change: "Stripe-Bestellungen" },
+    { label: "Zahlung offen", value: String(pendingOrderCount), change: "mit Stripe-Sitzung" },
+    { label: "Ohne Zahlungssitzung", value: String(unlinkedPendingCount), change: "Prüfung erforderlich" },
     { label: "In Bearbeitung", value: String(inProductionCount), change: `${paidOrderCount} bezahlt insgesamt` },
     { label: "Versendet", value: String(shippedOrderCount), change: "Noch nicht abgeschlossen" },
     { label: "Abgeschlossen", value: String(deliveredOrdersRaw[0]?.count ?? 0), change: "Als zugestellt markiert" },

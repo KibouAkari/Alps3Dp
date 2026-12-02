@@ -4,6 +4,8 @@ import { hashOpaqueToken } from "@/lib/security";
 export async function getSuccessPageOrder(orderId: string, userId: string | null, accessToken?: string) {
   const select = {
     status: true,
+    paymentProvider: true,
+    paymentReference: true,
     userId: true,
     guestCartId: true,
     items: { select: { productId: true, quantity: true } },

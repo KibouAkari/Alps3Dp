@@ -4,10 +4,20 @@
 // products, including image upload and category assignment.
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { upload } from "@vercel/blob/client";
+
 import { SafeImage } from "@/components/safe-image";
 import { formatChf, getDisplayPriceCents } from "@/lib/data";
 import { parseJsonSafely } from "@/lib/fetch-json";
 import type { Product } from "@/lib/types";
+
+const supportedImageTypes: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
 
 type ProductForm = {
   id?: string;
@@ -94,44 +104,77 @@ export function AdminProductsManager() {
   }, []);
 
   const addFiles = async (files: FileList | File[] | null) => {
+    if (isUploading) {
+      setError("Ein Bild-Upload läuft bereits.");
+      return;
+    }
     if (!files || files.length === 0) {
       return;
     }
 
     // Drag-and-drop (unlike the file picker) doesn't always populate
-    // File.type on Windows, so also accept by extension; the server
-    // re-validates the actual bytes regardless (see /api/uploads).
-    const accepted = Array.from(files).filter(
-      (file) => file.type.startsWith("image/") || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(file.name),
-    );
+    // File.type on Windows, so also accept supported extensions. The server
+    // verifies the actual bytes before keeping the public Blob.
+    const accepted = Array.from(files).filter((file) => {
+      const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+      return Object.hasOwn(supportedImageTypes, extension) || Object.values(supportedImageTypes).includes(file.type);
+    });
     if (accepted.length === 0) {
       setError("Bitte nur Bilddateien hochladen.");
       return;
     }
 
-    const payload = new FormData();
-    accepted.forEach((file) => payload.append("files", file));
+    if (form.images.length + accepted.length > 12) {
+      setError("Pro Produkt sind maximal 12 Bilder erlaubt.");
+      return;
+    }
 
     setIsUploading(true);
     setError(null);
+    const uploadedUrls: string[] = [];
     try {
-      const response = await fetch("/api/uploads", {
-        method: "POST",
-        credentials: "include",
-        body: payload,
-      });
+      const keepUploadedUrl = (url: string) => {
+        uploadedUrls.push(url);
+        setForm((prev) => ({ ...prev, images: [...prev.images, url] }));
+      };
+      if (process.env.NODE_ENV === "production") {
+        for (const file of accepted) {
+          const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+          const contentType = supportedImageTypes[extension] ||
+            (Object.values(supportedImageTypes).includes(file.type) ? file.type : "");
+          const resolvedExtension = Object.entries(supportedImageTypes).find(([, type]) => type === contentType)?.[0];
+          if (!contentType || !resolvedExtension) throw new Error("Bitte JPEG-, PNG-, WebP- oder GIF-Dateien verwenden.");
 
-      const data = await parseJsonSafely(response);
-      if (!response.ok) {
-        throw new Error((data.error as string | undefined) || "Upload fehlgeschlagen.");
+          const safeName = (file.name.split(/[\\/]/).pop() || "image").replace(/[^a-zA-Z0-9._-]+/g, "-");
+          const baseName = safeName.replace(/\.[^.]+$/, "") || "image";
+          const blob = await upload(`products/${crypto.randomUUID()}-${baseName}${resolvedExtension}`, file, {
+            access: "public",
+            handleUploadUrl: "/api/uploads",
+            clientPayload: JSON.stringify({ scope: "product" }),
+            contentType,
+            multipart: file.size > 4 * 1024 * 1024,
+          });
+          keepUploadedUrl(blob.url);
+        }
+      } else {
+        const payload = new FormData();
+        payload.append("scope", "product");
+        accepted.forEach((file) => payload.append("files", file));
+        const response = await fetch("/api/uploads", {
+          method: "POST",
+          credentials: "include",
+          body: payload,
+        });
+        const data = await parseJsonSafely(response);
+        if (!response.ok) throw new Error((data.error as string | undefined) || "Upload fehlgeschlagen.");
+        ((data.urls as string[] | undefined) || []).forEach(keepUploadedUrl);
       }
 
-      setForm((prev) => ({
-        ...prev,
-        images: [...prev.images, ...((data.urls as string[] | undefined) || [])],
-      }));
-      setMessage(`${accepted.length} Bild(er) hochgeladen.`);
+      setMessage(`${uploadedUrls.length} Bild(er) hochgeladen.`);
     } catch (err) {
+      if (uploadedUrls.length > 0) {
+        setMessage(`${uploadedUrls.length} Bild(er) wurden erfolgreich hochgeladen und bleiben erhalten.`);
+      }
       setError(err instanceof Error ? err.message : "Upload fehlgeschlagen.");
     } finally {
       setIsUploading(false);
@@ -139,6 +182,10 @@ export function AdminProductsManager() {
   };
 
   const saveProduct = async () => {
+    if (isUploading) {
+      setError("Bitte warte, bis der Bild-Upload abgeschlossen ist.");
+      return;
+    }
     setError(null);
     setMessage(null);
 
@@ -414,6 +461,7 @@ export function AdminProductsManager() {
                   Bilddateien auswählen
                   <input
                     type="file"
+                    disabled={isUploading}
                     accept="image/*"
                     multiple
                     className="hidden"
@@ -511,7 +559,7 @@ export function AdminProductsManager() {
         </div>
 
         <div className="field-box p-4">
-          <p className="mb-3 text-sm font-semibold text-[var(--fg)]">3. Preis, Lager & Sichtbarkeit</p>
+          <p className="mb-3 text-sm font-semibold text-[var(--fg)]">3. Preis & Sichtbarkeit</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="space-y-1 text-sm text-[var(--muted)]">
               <span>Preis (CHF)</span>
@@ -519,7 +567,7 @@ export function AdminProductsManager() {
                 type="number"
                 value={form.priceCents / 100}
                 min={1}
-                onChange={(event) => setForm((prev) => ({ ...prev, priceCents: Number(event.target.value) * 100 }))}
+                onChange={(event) => setForm((prev) => ({ ...prev, priceCents: Math.round(Number(event.target.value) * 100) }))}
                 className="field-input"
               />
             </label>
@@ -532,7 +580,7 @@ export function AdminProductsManager() {
                 min={0}
                 onChange={(event) => {
                   const value = Number(event.target.value);
-                  setForm((prev) => ({ ...prev, salePriceCents: value > 0 ? value * 100 : undefined }));
+                  setForm((prev) => ({ ...prev, salePriceCents: value > 0 ? Math.round(value * 100) : undefined }));
                 }}
                 className="field-input"
               />
@@ -554,14 +602,16 @@ export function AdminProductsManager() {
           <button
             type="button"
             onClick={saveProduct}
-            className="press rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-neutral-700"
+            disabled={isUploading}
+            className="press rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {form.id ? "Änderungen speichern" : "Produkt speichern"}
           </button>
           <button
             type="button"
             onClick={() => setForm({ ...defaultForm, category: categoryList[0] || "" })}
-            className="btn-outline press rounded-lg px-4 py-2 text-sm"
+            disabled={isUploading}
+            className="btn-outline press rounded-lg px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
           >
             Zurücksetzen
           </button>
@@ -605,6 +655,7 @@ export function AdminProductsManager() {
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
+                      disabled={isUploading}
                       onClick={() =>
                         setForm({
                           id: product.id,

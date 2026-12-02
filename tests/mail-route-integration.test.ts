@@ -508,6 +508,7 @@ test("Signed Stripe paid event sends customer and both operator emails, replay i
   messages.length=0;
   order={
     id:"test-order-123",status:"PENDING",totalCents:4990,orderNumber:123,
+    paymentProvider:"stripe",paymentReference:null,
     customerEmail:"buyer@example.test",customerName:"Lara",
     subtotalCents:4990,shippingCents:0,paymentMethod:"CARD",
     createdAt:new Date("2026-11-25T10:00:00Z"),userId:users[0].id,
@@ -517,8 +518,9 @@ test("Signed Stripe paid event sends customer and both operator emails, replay i
   };
   const stripe=new Stripe(process.env.STRIPE_SECRET_KEY!,{apiVersion:"2025-08-27.basil"});
   const event={
-    id:"evt_test_123",object:"event",type:"checkout.session.completed",
-    data:{object:{id:"cs_test_123",payment_status:"paid",
+    id:"evt_live_123",object:"event",type:"checkout.session.completed",
+    created:1764064800,livemode:true,
+    data:{object:{id:"cs_live_123",object:"checkout.session",livemode:true,payment_status:"paid",
       metadata:{orderId:"test-order-123"},currency:"chf",amount_total:4990}},
   };
   const payload=JSON.stringify(event);
@@ -544,4 +546,32 @@ test("Signed Stripe paid event sends customer and both operator emails, replay i
   assert.equal(second.status,200);
   assert.equal((await second.json()).deduplicated,true);
   assert.equal(messages.length,3);
+});
+
+test("Stripe webhook rejects a session from the wrong provider when no reference is stored",async()=>{
+  messages.length=0;
+  order={
+    id:"test-order-mode-mismatch",status:"PENDING",totalCents:4990,
+    paymentProvider:"stripe-test",paymentReference:null,
+  };
+  const stripe=new Stripe(process.env.STRIPE_SECRET_KEY!,{apiVersion:"2025-08-27.basil"});
+  const event={
+    id:"evt_live_mode_mismatch",object:"event",type:"checkout.session.completed",
+    created:1764064800,livemode:true,
+    data:{object:{id:"cs_live_mode_mismatch",object:"checkout.session",livemode:true,payment_status:"paid",
+      metadata:{orderId:"test-order-mode-mismatch"},currency:"chf",amount_total:4990}},
+  };
+  const payload=JSON.stringify(event);
+  const signature=stripe.webhooks.generateTestHeaderString({
+    payload,secret:process.env.STRIPE_WEBHOOK_SECRET!,
+  });
+  const response=await routes.webhook.POST(new Request("https://www.alps3dp.ch/api/webhooks/payment",{
+    method:"POST",headers:{"stripe-signature":signature},body:payload,
+  }));
+
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).ignored,"provider-mismatch");
+  assert.equal(order.status,"PENDING");
+  assert.equal(order.paymentProvider,"stripe-test");
+  assert.equal(messages.length,0);
 });

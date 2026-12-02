@@ -4,6 +4,7 @@ import { requireAdminFromRequest } from "@/lib/admin-auth";
 import { getAppBaseUrl, getConfiguredAppBaseUrl, getRequestBaseUrl } from "@/lib/app-url";
 import { db } from "@/lib/db";
 import { getStripe } from "@/lib/payments";
+import { liveStripeOrderFilter } from "@/lib/stripe-payment-mode";
 
 // Read-only dashboard summary for admins: whether Stripe is configured, plus
 // a quick snapshot of recent orders. No secrets are ever included in the response.
@@ -35,10 +36,19 @@ export async function GET(request: Request) {
     }
   };
 
-  const [pendingOrders, paidOrders, latestPaidOrder] = await Promise.all([
-    db.order.count({ where: { status: "PENDING" } }),
-    db.order.count({ where: { paidAt: { not: null } } }),
-    db.order.findFirst({ where: { paidAt: { not: null } }, orderBy: { paidAt: "desc" }, select: { paidAt: true } }),
+  const [pendingOrders, unlinkedPendingOrders, testOrders, paidOrders, latestPaidOrder] = await Promise.all([
+    db.order.count({ where: { ...liveStripeOrderFilter, status: "PENDING", paymentReference: { not: null } } }),
+    db.order.count({ where: { ...liveStripeOrderFilter, status: "PENDING", paymentReference: null } }),
+    db.order.count({
+      where: {
+        OR: [
+          { paymentProvider: "stripe-test" },
+          { paymentProvider: "stripe", paymentReference: { startsWith: "cs_test_" } },
+        ],
+      },
+    }),
+    db.order.count({ where: { ...liveStripeOrderFilter, paidAt: { not: null } } }),
+    db.order.findFirst({ where: { ...liveStripeOrderFilter, paidAt: { not: null } }, orderBy: { paidAt: "desc" }, select: { paidAt: true } }),
   ]);
 
   if (!stripe) {
@@ -50,6 +60,8 @@ export async function GET(request: Request) {
       webhookSecretConfigured,
       paymentSummary: {
         pendingOrders,
+        unlinkedPendingOrders,
+        testOrders,
         paidOrders,
         latestPaidAt: latestPaidOrder?.paidAt || null,
       },
@@ -112,6 +124,8 @@ export async function GET(request: Request) {
       cardCapabilityStatus: account.capabilities?.card_payments || "unknown",
       paymentSummary: {
         pendingOrders,
+        unlinkedPendingOrders,
+        testOrders,
         paidOrders,
         latestPaidAt: latestPaidOrder?.paidAt || null,
       },
@@ -142,6 +156,8 @@ export async function GET(request: Request) {
       message: "Stripe ist konfiguriert, aber die Account-Daten konnten nicht geladen werden.",
       paymentSummary: {
         pendingOrders,
+        unlinkedPendingOrders,
+        testOrders,
         paidOrders,
         latestPaidAt: latestPaidOrder?.paidAt || null,
       },

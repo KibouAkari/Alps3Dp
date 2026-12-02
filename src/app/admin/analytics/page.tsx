@@ -7,6 +7,7 @@ import { AdminGuard } from "@/components/admin-guard";
 import { ArrowLeftIcon } from "@/components/icons";
 import { getSessionUser } from "@/lib/session";
 import { getVercelAnalytics } from "@/lib/vercel-analytics";
+import { liveStripeOrderFilter } from "@/lib/stripe-payment-mode";
 
 // Revenue and product-performance summary computed on the fly from paid
 // orders; always rendered fresh (force-dynamic) since it's an admin-only report.
@@ -17,8 +18,17 @@ export default async function AdminAnalyticsPage() {
   if (!user || user.role !== "ADMIN") return <AdminGuard>{null}</AdminGuard>;
 
   const [paidOrdersRaw, webAnalytics] = await Promise.all([db.order.findMany({
-    where: { paymentProvider: "stripe", paidAt: { not: null } },
-    include: { items: { include: { product: true } } },
+    where: { ...liveStripeOrderFilter, paidAt: { not: null } },
+    select: {
+      totalCents: true,
+      items: {
+        select: {
+          productId: true,
+          quantity: true,
+          product: { select: { title: true } },
+        },
+      },
+    },
   }), getVercelAnalytics(30)]);
   const paidOrders = paidOrdersRaw as Array<{
     totalCents: number;

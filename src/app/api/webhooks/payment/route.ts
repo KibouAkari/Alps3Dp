@@ -5,6 +5,7 @@ import { removeOrderedItemsFromCart } from "@/lib/cart-cleanup";
 import { db } from "@/lib/db";
 import { sendOrderEmailsForOrder } from "@/lib/mail";
 import { getStripe } from "@/lib/payments";
+import { stripeProviderFromCheckoutSessionId } from "@/lib/stripe-payment-mode";
 
 // Stripe's source of truth for payment outcomes. This is the only place an
 // order is marked PAID — the checkout route only ever creates it as PENDING.
@@ -35,6 +36,11 @@ export async function POST(request: Request) {
 
   if (event.type === "checkout.session.completed") {
     const session = event.data.object as Stripe.Checkout.Session;
+    const sessionProvider = stripeProviderFromCheckoutSessionId(session.id);
+    if (!sessionProvider || (sessionProvider === "stripe") !== event.livemode || session.livemode !== event.livemode) {
+      console.error("[webhook:payment:mode-mismatch]", { sessionId: session.id });
+      return NextResponse.json({ received: true, ignored: "mode-mismatch" });
+    }
     const orderId = session.metadata?.orderId || session.client_reference_id;
 
     if (orderId) {
@@ -46,7 +52,7 @@ export async function POST(request: Request) {
 
       const existingOrder = await db.order.findUnique({
         where: { id: orderId },
-        select: { id: true, totalCents: true },
+        select: { id: true, totalCents: true, paymentReference: true, paymentProvider: true },
       });
 
       if (!existingOrder) {
@@ -59,7 +65,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ received: true, ignored: "currency-mismatch" });
       }
 
-      if (typeof session.amount_total === "number" && session.amount_total !== existingOrder.totalCents) {
+      if (session.amount_total !== existingOrder.totalCents) {
         console.error("[webhook:payment:amount-mismatch]", {
           orderId,
           sessionId: session.id,
@@ -67,6 +73,24 @@ export async function POST(request: Request) {
           receivedCents: session.amount_total,
         });
         return NextResponse.json({ received: true, ignored: "amount-mismatch" });
+      }
+
+      if (!existingOrder.paymentReference && existingOrder.paymentProvider !== sessionProvider) {
+        console.error("[webhook:payment:provider-mismatch]", {
+          orderId,
+          expectedProvider: existingOrder.paymentProvider,
+          receivedProvider: sessionProvider,
+        });
+        return NextResponse.json({ received: true, ignored: "provider-mismatch" });
+      }
+
+      if (existingOrder.paymentReference && existingOrder.paymentReference !== session.id) {
+        console.error("[webhook:payment:session-mismatch]", {
+          orderId,
+          expectedSessionId: existingOrder.paymentReference,
+          receivedSessionId: session.id,
+        });
+        return NextResponse.json({ received: true, ignored: "session-mismatch" });
       }
 
       // Conditioning the update on the current status makes this handler safe
@@ -78,10 +102,12 @@ export async function POST(request: Request) {
             status: {
               in: ["PENDING", "FAILED"],
             },
+            OR: [{ paymentReference: session.id }, { paymentReference: null, paymentProvider: sessionProvider }],
           },
           data: {
             status: "PAID",
-            paidAt: new Date(),
+            paidAt: new Date(event.created * 1000),
+            paymentProvider: sessionProvider,
             paymentReference: session.id,
           },
         });
@@ -92,16 +118,34 @@ export async function POST(request: Request) {
 
         const order = await tx.order.findUnique({
           where: { id: orderId },
-          include: {
+          select: {
+            id: true,
+            orderNumber: true,
+            userId: true,
+            customerEmail: true,
+            customerName: true,
+            totalCents: true,
+            subtotalCents: true,
+            shippingCents: true,
+            paymentMethod: true,
+            createdAt: true,
+            shippingAddress1: true,
+            shippingAddress2: true,
+            shippingZip: true,
+            shippingCity: true,
+            shippingCountry: true,
             items: {
-              include: {
-                product: true,
+              select: {
+                productId: true,
+                quantity: true,
+                unitCents: true,
+                product: { select: { title: true } },
               },
             },
           },
         });
 
-        if (order?.userId) {
+        if (sessionProvider === "stripe" && order?.userId) {
           await removeOrderedItemsFromCart(tx, order.userId, order.items);
         }
         return order;
@@ -109,6 +153,12 @@ export async function POST(request: Request) {
 
       if (!order) {
         return NextResponse.json({ received: true, deduplicated: true });
+      }
+
+      // Test-mode payments are retained and labeled for QA, but must never
+      // consume a live cart or send production order mail.
+      if (sessionProvider === "stripe-test") {
+        return NextResponse.json({ received: true, testOrder: true });
       }
 
       // Order is already marked PAID above; a mail failure must not make
@@ -123,12 +173,21 @@ export async function POST(request: Request) {
 
   if (event.type === "checkout.session.expired") {
     const session = event.data.object as Stripe.Checkout.Session;
+    const sessionProvider = stripeProviderFromCheckoutSessionId(session.id);
+    if (!sessionProvider || (sessionProvider === "stripe") !== event.livemode || session.livemode !== event.livemode) {
+      console.error("[webhook:payment:mode-mismatch]", { sessionId: session.id });
+      return NextResponse.json({ received: true, ignored: "mode-mismatch" });
+    }
     const orderId = session.metadata?.orderId || session.client_reference_id;
 
     if (orderId) {
       await db.order.updateMany({
-        where: { id: orderId, status: "PENDING" },
-        data: { status: "FAILED" },
+        where: {
+          id: orderId,
+          status: "PENDING",
+          OR: [{ paymentReference: session.id }, { paymentReference: null, paymentProvider: sessionProvider }],
+        },
+        data: { status: "FAILED", paymentProvider: sessionProvider },
       });
     }
   }

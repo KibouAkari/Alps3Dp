@@ -42,6 +42,7 @@ export default async function AdminOrdersPage() {
       totalCents: true,
       status: true,
       paymentProvider: true,
+      paymentReference: true,
       createdAt: true,
       items: { select: { quantity: true, product: { select: { title: true } } } },
     },
@@ -74,12 +75,14 @@ export default async function AdminOrdersPage() {
               </thead>
               <tbody>
                 {orders.length === 0 && <tr><td colSpan={6} className="px-5 py-10 text-center text-slate-500">Noch keine Bestellungen vorhanden.</td></tr>}
-                {orders.map((order) => (
+                {orders.map((order) => {
+                  const isTestOrder = order.paymentProvider.includes("test") || Boolean(order.paymentReference?.startsWith("cs_test_"));
+                  return (
                   <tr key={order.id} className="border-b border-slate-50 align-top last:border-0">
                     <td className="px-5 py-4">
                       <p className="font-mono text-xs font-semibold text-slate-800">{formatOrderNumber(order.orderNumber)}</p>
                       <p className="mt-1 text-xs text-slate-400">{new Intl.DateTimeFormat("de-CH", { dateStyle: "medium" }).format(order.createdAt)}</p>
-                      {order.paymentProvider.includes("test") && <span className="mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">TEST</span>}
+                      {isTestOrder && <span className="mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">TEST</span>}
                     </td>
                     <td className="px-4 py-4">
                       <p className="font-medium text-slate-800">{order.customerName}</p>
@@ -91,12 +94,13 @@ export default async function AdminOrdersPage() {
                     <td className="px-4 py-4 font-medium text-slate-800">{formatChf(order.totalCents)}</td>
                     <td className="px-4 py-4">
                       <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${colors[order.status] || "bg-slate-100 text-slate-600"}`}>
-                        {labels[order.status] || order.status}
+                        {isTestOrder && order.status === "PAID" ? "Testzahlung" : labels[order.status] || order.status}
                       </span>
                     </td>
-                    <td className="px-4 py-4"><AdminOrderStatusControl orderId={order.id} status={order.status} /></td>
+                    <td className="px-4 py-4"><AdminOrderStatusControl orderId={order.id} status={order.status} isTest={isTestOrder} /></td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
