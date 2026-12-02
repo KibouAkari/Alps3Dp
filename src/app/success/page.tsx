@@ -10,6 +10,7 @@ export default async function SuccessPage({ searchParams }: { searchParams: Prom
   const order = orderId
     ? await getSuccessPageOrder(orderId, user?.id || null, access && /^[a-f0-9]{64}$/.test(access) ? access : undefined)
     : null;
+  const isTestOrder = Boolean(order && (order.paymentProvider === "stripe-test" || order.paymentReference?.startsWith("cs_test_")));
   const variant = order?.status === "PAID" || order?.status === "SHIPPED" || order?.status === "DELIVERED"
     ? "success"
     : order?.status === "PENDING"
