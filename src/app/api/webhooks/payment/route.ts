@@ -75,6 +75,15 @@ export async function POST(request: Request) {
         return NextResponse.json({ received: true, ignored: "amount-mismatch" });
       }
 
+      if (!existingOrder.paymentReference && existingOrder.paymentProvider !== sessionProvider) {
+        console.error("[webhook:payment:provider-mismatch]", {
+          orderId,
+          expectedProvider: existingOrder.paymentProvider,
+          receivedProvider: sessionProvider,
+        });
+        return NextResponse.json({ received: true, ignored: "provider-mismatch" });
+      }
+
       if (existingOrder.paymentReference && existingOrder.paymentReference !== session.id) {
         console.error("[webhook:payment:session-mismatch]", {
           orderId,
