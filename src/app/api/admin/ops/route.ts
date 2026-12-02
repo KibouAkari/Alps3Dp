@@ -5,7 +5,10 @@ import { requireAdminFromRequest } from "@/lib/admin-auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { reconcileRecentStripeOrders } from "@/lib/reconcile-stripe-orders";
 
-const schema = z.object({ action: z.literal("reconcile-stripe-orders") });
+const schema = z.object({
+  action: z.literal("reconcile-stripe-orders"),
+  cursor: z.string().min(1).max(128).optional(),
+});
 
 export async function POST(request: Request) {
   const admin = await requireAdminFromRequest(request);
@@ -25,12 +28,13 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json().catch(() => null);
-  if (!schema.safeParse(body).success) {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
     return NextResponse.json({ error: "Aktion nicht unterstützt." }, { status: 400 });
   }
 
   try {
-    const reconciled = await reconcileRecentStripeOrders(admin.id);
+    const reconciled = await reconcileRecentStripeOrders(admin.id, parsed.data.cursor);
     return NextResponse.json({ success: true, reconciled });
   } catch (error) {
     console.error("[admin:ops:reconcile]", error);
