@@ -13,6 +13,12 @@
 - Remove simulated mail orders, Stripe test checkout creation, and dashboard reset actions from Admin. Keep only the read-only Stripe overview and explicit Stripe payment reconciliation.
 - Add Vercel Analytics environment setup and order lifecycle notes to the README.
 
+## Unreleased · Admin review follow-up (2 December 2026)
+
+- Make failed-payment badges high-contrast red and label them explicitly as payment failures.
+- Count product-page visits through a rate-limited same-origin endpoint and show product view totals and rankings without requiring a Vercel API token. Keep Vercel's broader traffic dashboard linked from Admin.
+- Add an idempotent cleanup migration for legacy `Product.stock` columns and return a clear admin-only message when product creation detects a database schema mismatch. Product and category creation now share one transaction.
+
 ## Unreleased · Checkout, privacy and security hardening (29 November 2026)
 
 - Treat the catalog as made to order: remove stock tracking from the storefront, product editor and database schema. Aggregate guest cart quantities, cap each product at 20 units, and validate checkout totals.
