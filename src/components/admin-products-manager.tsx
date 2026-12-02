@@ -4,10 +4,20 @@
 // products, including image upload and category assignment.
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { upload } from "@vercel/blob/client";
+
 import { SafeImage } from "@/components/safe-image";
 import { formatChf, getDisplayPriceCents } from "@/lib/data";
 import { parseJsonSafely } from "@/lib/fetch-json";
 import type { Product } from "@/lib/types";
+
+const supportedImageTypes: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
 
 type ProductForm = {
   id?: string;
@@ -99,38 +109,60 @@ export function AdminProductsManager() {
     }
 
     // Drag-and-drop (unlike the file picker) doesn't always populate
-    // File.type on Windows, so also accept by extension; the server
-    // re-validates the actual bytes regardless (see /api/uploads).
-    const accepted = Array.from(files).filter(
-      (file) => file.type.startsWith("image/") || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(file.name),
-    );
+    // File.type on Windows, so also accept supported extensions. The server
+    // verifies the actual bytes before keeping the public Blob.
+    const accepted = Array.from(files).filter((file) => {
+      const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+      return Object.hasOwn(supportedImageTypes, extension) || Object.values(supportedImageTypes).includes(file.type);
+    });
     if (accepted.length === 0) {
       setError("Bitte nur Bilddateien hochladen.");
       return;
     }
 
-    const payload = new FormData();
-    accepted.forEach((file) => payload.append("files", file));
+    if (form.images.length + accepted.length > 12) {
+      setError("Pro Produkt sind maximal 12 Bilder erlaubt.");
+      return;
+    }
 
     setIsUploading(true);
     setError(null);
     try {
-      const response = await fetch("/api/uploads", {
-        method: "POST",
-        credentials: "include",
-        body: payload,
-      });
+      const uploadedUrls: string[] = [];
+      if (process.env.NODE_ENV === "production") {
+        for (const file of accepted) {
+          const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+          const contentType = supportedImageTypes[extension] ||
+            (Object.values(supportedImageTypes).includes(file.type) ? file.type : "");
+          const resolvedExtension = Object.entries(supportedImageTypes).find(([, type]) => type === contentType)?.[0];
+          if (!contentType || !resolvedExtension) throw new Error("Bitte JPEG-, PNG-, WebP- oder GIF-Dateien verwenden.");
 
-      const data = await parseJsonSafely(response);
-      if (!response.ok) {
-        throw new Error((data.error as string | undefined) || "Upload fehlgeschlagen.");
+          const safeName = (file.name.split(/[\\/]/).pop() || "image").replace(/[^a-zA-Z0-9._-]+/g, "-");
+          const blob = await upload(`products/${crypto.randomUUID()}-${safeName}`, file, {
+            access: "public",
+            handleUploadUrl: "/api/uploads",
+            clientPayload: JSON.stringify({ scope: "product" }),
+            contentType,
+            multipart: file.size > 4 * 1024 * 1024,
+          });
+          uploadedUrls.push(blob.url);
+        }
+      } else {
+        const payload = new FormData();
+        payload.append("scope", "product");
+        accepted.forEach((file) => payload.append("files", file));
+        const response = await fetch("/api/uploads", {
+          method: "POST",
+          credentials: "include",
+          body: payload,
+        });
+        const data = await parseJsonSafely(response);
+        if (!response.ok) throw new Error((data.error as string | undefined) || "Upload fehlgeschlagen.");
+        uploadedUrls.push(...((data.urls as string[] | undefined) || []));
       }
 
-      setForm((prev) => ({
-        ...prev,
-        images: [...prev.images, ...((data.urls as string[] | undefined) || [])],
-      }));
-      setMessage(`${accepted.length} Bild(er) hochgeladen.`);
+      setForm((prev) => ({ ...prev, images: [...prev.images, ...uploadedUrls] }));
+      setMessage(`${uploadedUrls.length} Bild(er) hochgeladen.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload fehlgeschlagen.");
     } finally {
