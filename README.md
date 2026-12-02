@@ -60,7 +60,7 @@ See [mail configuration](docs/MAIL_SETUP.md), [verification report](docs/MAIL_VE
 
 ## Production Readiness
 
-Alps3Dp includes database-backed rate limiting, input validation, role checks for admin routes, and Stripe webhook signature verification. Checkout requires verified email for signed-in customers and validates available products, bounded quantities, totals and saved addresses. Uploads accept only authenticated product or avatar image scopes and derive storage extensions from detected file content. Email-change requests preserve the current address until the new address is verified. Production errors returned to browsers are sanitized.
+Alps3Dp includes database-backed rate limiting, input validation, role checks for admin routes, and Stripe webhook signature verification. If the `RateLimitBucket` migration is not yet present during rollout, authentication temporarily uses process-local rate limits and logs an error; apply migrations promptly to restore cross-instance limits. Checkout requires verified email for signed-in customers and validates available products, bounded quantities, totals and saved addresses. Uploads accept only authenticated product or avatar image scopes and derive storage extensions from detected file content. Email-change requests preserve the current address until the new address is verified. Production errors returned to browsers are sanitized.
 
 For production rollout, secrets must stay in Vercel environment settings and never be committed to Git. Database migrations should be run intentionally, and deployment builds should not silently seed production data.
 

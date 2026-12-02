@@ -474,6 +474,26 @@ test("Client IP headers are trusted only behind an explicitly configured proxy",
   }
 });
 
+test("Login rate limits fall back while the new shared bucket table is not migrated",async()=>{
+  const {Prisma}=await import("@prisma/client");
+  const originalQueryRaw=testDb.$queryRaw;
+  testDb.$queryRaw=async()=>{
+    throw new Prisma.PrismaClientKnownRequestError(
+      'Raw query failed. Code: `42P01`. Message: relation "RateLimitBucket" does not exist',
+      {code:"P2010",clientVersion:"6.19.3",meta:{code:"42P01",message:'relation "RateLimitBucket" does not exist'}},
+    );
+  };
+  try {
+    const {checkRateLimit}=await import("../src/lib/rate-limit");
+    const options={namespace:"migration-fallback-test",identifier:"test-account",limit:2,windowMs:60_000};
+    assert.equal((await checkRateLimit(options)).limited,false);
+    assert.equal((await checkRateLimit(options)).limited,false);
+    assert.equal((await checkRateLimit(options)).limited,true);
+  } finally {
+    testDb.$queryRaw=originalQueryRaw;
+  }
+});
+
 test("Support form generates both owner enquiry and customer acknowledgment",async()=>{
   messages.length=0;
   const result=await routes.contact.POST(post("/api/contact",{
