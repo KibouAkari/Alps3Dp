@@ -138,7 +138,8 @@ export function AdminProductsManager() {
           if (!contentType || !resolvedExtension) throw new Error("Bitte JPEG-, PNG-, WebP- oder GIF-Dateien verwenden.");
 
           const safeName = (file.name.split(/[\\/]/).pop() || "image").replace(/[^a-zA-Z0-9._-]+/g, "-");
-          const blob = await upload(`products/${crypto.randomUUID()}-${safeName}`, file, {
+          const baseName = safeName.replace(/\.[^.]+$/, "") || "image";
+          const blob = await upload(`products/${crypto.randomUUID()}-${baseName}${resolvedExtension}`, file, {
             access: "public",
             handleUploadUrl: "/api/uploads",
             clientPayload: JSON.stringify({ scope: "product" }),
