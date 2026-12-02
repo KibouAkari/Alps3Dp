@@ -29,9 +29,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Nicht eingeloggt." }, { status: 401 });
   }
 
-  const fullUser = await db.user.findUnique({
-    where: { id: sessionUser.id },
-    select: {
+  let fullUser;
+  let pendingEmail: string | null = null;
+  try {
+    fullUser = await db.user.findUnique({
+      where: { id: sessionUser.id },
+      select: {
       id: true,
       firstName: true,
       lastName: true,
@@ -69,8 +72,61 @@ export async function GET(request: Request) {
           createdAt: true,
         },
       },
-    },
-  });
+      },
+    });
+    pendingEmail = fullUser?.pendingEmail ?? null;
+  } catch (error) {
+    const missingColumn = error instanceof Prisma.PrismaClientKnownRequestError
+      && error.code === "P2022"
+      && String(error.meta?.column || "").toLowerCase().includes("pendingemail");
+    if (!missingColumn) throw error;
+
+    // Keep the account page usable during a staged rollout where the app
+    // has deployed but the security migration adding User.pendingEmail has
+    // not yet been applied. Email-change actions still require that migration.
+    console.error("[account:profile] User.pendingEmail is missing; returning profile without a pending email");
+    fullUser = await db.user.findUnique({
+      where: { id: sessionUser.id },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        salutation: true,
+        username: true,
+        avatarUrl: true,
+        email: true,
+        emailVerifiedAt: true,
+        addresses: {
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            salutation: true,
+            firstName: true,
+            lastName: true,
+            street: true,
+            zipCode: true,
+            city: true,
+            country: true,
+            isDefault: true,
+            createdAt: true,
+          },
+        },
+        savedPaymentMethods: {
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            type: true,
+            last4: true,
+            holderName: true,
+            expiryMonth: true,
+            expiryYear: true,
+            isDefault: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
+  }
 
   if (!fullUser) {
     return NextResponse.json({ error: "Benutzer nicht gefunden." }, { status: 404 });
@@ -98,7 +154,7 @@ export async function GET(request: Request) {
       username: fullUser.username,
       avatarUrl: fullUser.avatarUrl,
       email: fullUser.email,
-      pendingEmail: fullUser.pendingEmail,
+      pendingEmail,
       emailVerified: Boolean(fullUser.emailVerifiedAt),
       addresses: fullUser.addresses,
       paymentMethods: fullUser.savedPaymentMethods,

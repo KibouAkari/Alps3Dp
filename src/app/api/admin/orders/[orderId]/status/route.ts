@@ -28,10 +28,19 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
     return NextResponse.json({ error: "Dieser Statuswechsel ist für die Bestellung nicht erlaubt." }, { status: 409 });
   }
 
-  const updated = await db.order.updateMany({
-    where: { id: order.id, status: order.status },
-    data: { status: parsed.data.status },
-  });
+  let updated;
+  try {
+    updated = await db.order.updateMany({
+      where: { id: order.id, status: order.status },
+      data: { status: parsed.data.status },
+    });
+  } catch (error) {
+    console.error("[admin:order-status] Could not update order status", error);
+    return NextResponse.json(
+      { error: "Bestellstatus konnte nicht gespeichert werden. Prüfe, ob die Datenbankmigrationen aktuell sind." },
+      { status: 503 },
+    );
+  }
   if (updated.count !== 1) {
     return NextResponse.json({ error: "Die Bestellung wurde zwischenzeitlich geändert. Bitte aktualisieren." }, { status: 409 });
   }

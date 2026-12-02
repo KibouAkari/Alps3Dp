@@ -38,7 +38,7 @@ export default async function AdminHomePage() {
   if (!user || user.role !== "ADMIN") return <AdminGuard>{null}</AdminGuard>;
 
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const [paid30Days, paidOrderCount, pendingOrderCount, inProductionCount, shippedOrderCount, deliveredOrderCount, productsCount, latestOrdersRaw] = await Promise.all([
+  const [paid30Days, paidOrderCount, pendingOrderCount, inProductionCount, shippedOrderCount, deliveredOrdersRaw, productsCount, latestOrdersRaw] = await Promise.all([
     db.order.aggregate({
       where: {
         paymentProvider: "stripe",
@@ -50,7 +50,13 @@ export default async function AdminHomePage() {
     db.order.count({ where: { status: "PENDING", paymentProvider: "stripe" } }),
     db.order.count({ where: { status: "PAID", paymentProvider: "stripe" } }),
     db.order.count({ where: { status: "SHIPPED", paymentProvider: "stripe" } }),
-    db.order.count({ where: { status: "DELIVERED", paymentProvider: "stripe" } }),
+    // Cast the enum to text so the dashboard still renders if the app deploys
+    // before PostgreSQL receives the migration that adds DELIVERED.
+    db.$queryRaw<Array<{ count: number }>>`
+      SELECT COUNT(*)::int AS count
+      FROM "Order"
+      WHERE "status"::text = 'DELIVERED' AND "paymentProvider" = 'stripe'
+    `,
     db.product.count({ where: { deletedAt: null } }),
     db.order.findMany({
       orderBy: { createdAt: "desc" },
@@ -71,7 +77,7 @@ export default async function AdminHomePage() {
     { label: "Zahlung offen", value: String(pendingOrderCount), change: "Stripe-Bestellungen" },
     { label: "In Bearbeitung", value: String(inProductionCount), change: `${paidOrderCount} bezahlt insgesamt` },
     { label: "Versendet", value: String(shippedOrderCount), change: "Noch nicht abgeschlossen" },
-    { label: "Abgeschlossen", value: String(deliveredOrderCount), change: "Als zugestellt markiert" },
+    { label: "Abgeschlossen", value: String(deliveredOrdersRaw[0]?.count ?? 0), change: "Als zugestellt markiert" },
     { label: "Produkte", value: String(productsCount), change: "Live" },
   ];
 
