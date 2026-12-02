@@ -76,7 +76,7 @@ export default async function AdminOrdersPage() {
               <tbody>
                 {orders.length === 0 && <tr><td colSpan={6} className="px-5 py-10 text-center text-slate-500">Noch keine Bestellungen vorhanden.</td></tr>}
                 {orders.map((order) => {
-                  const isTestOrder = order.paymentProvider.includes("test") || order.paymentReference?.startsWith("cs_test_");
+                  const isTestOrder = order.paymentProvider.includes("test") || Boolean(order.paymentReference?.startsWith("cs_test_"));
                   return (
                   <tr key={order.id} className="border-b border-slate-50 align-top last:border-0">
                     <td className="px-5 py-4">
