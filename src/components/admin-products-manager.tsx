@@ -131,8 +131,8 @@ export function AdminProductsManager() {
 
     setIsUploading(true);
     setError(null);
+    const uploadedUrls: string[] = [];
     try {
-      const uploadedUrls: string[] = [];
       const keepUploadedUrl = (url: string) => {
         uploadedUrls.push(url);
         setForm((prev) => ({ ...prev, images: [...prev.images, url] }));
