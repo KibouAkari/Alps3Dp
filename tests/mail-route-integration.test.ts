@@ -518,7 +518,8 @@ test("Signed Stripe paid event sends customer and both operator emails, replay i
   const stripe=new Stripe(process.env.STRIPE_SECRET_KEY!,{apiVersion:"2025-08-27.basil"});
   const event={
     id:"evt_test_123",object:"event",type:"checkout.session.completed",
-    data:{object:{id:"cs_test_123",payment_status:"paid",
+    created:1764064800,livemode:false,
+    data:{object:{id:"cs_test_123",object:"checkout.session",livemode:false,payment_status:"paid",
       metadata:{orderId:"test-order-123"},currency:"chf",amount_total:4990}},
   };
   const payload=JSON.stringify(event);
