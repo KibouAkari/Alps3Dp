@@ -2,6 +2,8 @@
 
 ## Unreleased · Admin analytics and order lifecycle (2 December 2026)
 
+- Fix the Monitoring server error by selecting only required order fields. Reconcile newest pending/failed Stripe orders against the matching live or test environment, store payment time from Stripe, and report test, unlinked, expired, and paid orders separately.
+
 - Add embedded Vercel Web Analytics metrics for pageviews, visitors, daily traffic, popular pages, referrers, and shop events. Analytics credentials remain server-side; custom events contain no customer or order identifiers.
 - Count product-page visits through a client-side Vercel event rather than writing analytics during server page rendering, so route caching does not suppress counts.
 - Add admin order tracking from paid to shipped to delivered, with conditional status transitions and localized customer status labels. Revenue reporting now uses verified `paidAt` data so delivered orders remain included.
