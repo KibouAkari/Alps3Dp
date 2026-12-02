@@ -4,7 +4,16 @@ import { db } from "@/lib/db";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
-  if (!request.headers.get("content-type")?.includes("application/json")) {
+  const requestOrigin = new URL(request.url).origin;
+  const origin = request.headers.get("origin");
+  const fetchSite = request.headers.get("sec-fetch-site");
+  const contentType = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+
+  if (
+    origin !== requestOrigin ||
+    (fetchSite !== null && fetchSite !== "same-origin") ||
+    contentType !== "application/json"
+  ) {
     return NextResponse.json({ recorded: false }, { status: 415, headers: { "Cache-Control": "no-store" } });
   }
 
