@@ -23,7 +23,6 @@ export default async function HomePage() {
         where: { isHidden: false, deletedAt: null },
         include: { images: true, category: true },
         orderBy: { createdAt: "desc" },
-        take: 60,
       }),
       db.category.findMany({
         orderBy: { name: "asc" },

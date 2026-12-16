@@ -2,15 +2,17 @@
 
 // Storefront grid: search, category, and sort filters applied client-side
 // over a product list that's fetched once and then refined in the browser.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ProductCard } from "@/components/product-card";
-import { FilterMenuIcon } from "@/components/icons";
+import { ArrowLeftIcon, ArrowRightIcon, FilterMenuIcon } from "@/components/icons";
 import { formatChf, getDisplayPriceCents } from "@/lib/data";
 import { parseJsonSafely } from "@/lib/fetch-json";
 import type { Product } from "@/lib/types";
 
 type SortMode = "relevance" | "price-asc" | "price-desc" | "newest";
+
+const PRODUCTS_PER_PAGE = 12;
 
 type ProductsResponse = {
   products: Product[];
@@ -110,6 +112,8 @@ export function ShopClient({ initialProducts = [], initialCategories = [] }: Sho
   const [isFilterOpen, setIsFilterOpen] = useState(true);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
+  const [page, setPage] = useState(1);
+  const productGridRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (initialProducts.length > 0) {
@@ -221,6 +225,25 @@ export function ShopClient({ initialProducts = [], initialCategories = [] }: Sho
     }
     return base;
   }, [maxPrice, onlySale, products, query, selectedCategory, sortMode]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [maxPrice, onlySale, query, selectedCategory, sortMode]);
+
+  const pageCount = Math.ceil(filteredProducts.length / PRODUCTS_PER_PAGE);
+  const currentPage = Math.min(page, Math.max(1, pageCount));
+  const paginatedProducts = filteredProducts.slice(
+    (currentPage - 1) * PRODUCTS_PER_PAGE,
+    currentPage * PRODUCTS_PER_PAGE,
+  );
+
+  const changePage = (nextPage: number) => {
+    setPage(nextPage);
+    productGridRef.current?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      block: "start",
+    });
+  };
 
   const hasActiveFilters = query || selectedCategory !== "All" || sortMode !== "relevance" || maxPrice !== maxAvailablePrice || onlySale;
 
@@ -443,11 +466,49 @@ export function ShopClient({ initialProducts = [], initialCategories = [] }: Sho
         )}
 
         {filteredProducts.length > 0 && (
-          <div className="stagger-grid grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {filteredProducts.map((product, index) => (
-              <ProductCard key={product.id} product={product} priority={index < 3} />
-            ))}
-          </div>
+          <>
+            <div ref={productGridRef} className="stagger-grid grid gap-4 scroll-mt-6 sm:grid-cols-2 xl:grid-cols-3">
+              {paginatedProducts.map((product, index) => (
+                <ProductCard key={product.id} product={product} priority={index < 3} />
+              ))}
+            </div>
+            {pageCount > 1 && (
+              <nav
+                className="flex flex-col items-center justify-between gap-3 border-t border-[var(--surface-border)] pt-4 sm:flex-row"
+                aria-label="Produktseiten"
+              >
+                <p className="text-sm text-[var(--muted)]" aria-live="polite">
+                  Produkte {(currentPage - 1) * PRODUCTS_PER_PAGE + 1}–
+                  {Math.min(currentPage * PRODUCTS_PER_PAGE, filteredProducts.length)} von {filteredProducts.length}
+                </p>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => changePage(currentPage - 1)}
+                    disabled={currentPage === 1}
+                    className="press inline-flex h-10 items-center gap-2 rounded-xl border border-[var(--surface-border)] px-3 text-sm font-medium text-[var(--fg)] transition hover:bg-[var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-40"
+                    aria-label="Vorherige Produktseite"
+                  >
+                    <ArrowLeftIcon className="h-4 w-4" />
+                    <span className="hidden sm:inline">Zurück</span>
+                  </button>
+                  <span className="min-w-24 text-center text-sm font-medium text-[var(--fg)]" aria-current="page">
+                    Seite {currentPage} von {pageCount}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => changePage(currentPage + 1)}
+                    disabled={currentPage === pageCount}
+                    className="press inline-flex h-10 items-center gap-2 rounded-xl border border-[var(--surface-border)] px-3 text-sm font-medium text-[var(--fg)] transition hover:bg-[var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-40"
+                    aria-label="Nächste Produktseite"
+                  >
+                    <span className="hidden sm:inline">Weiter</span>
+                    <ArrowRightIcon className="h-4 w-4" />
+                  </button>
+                </div>
+              </nav>
+            )}
+          </>
         )}
 
         {filteredProducts.length === 0 && (
